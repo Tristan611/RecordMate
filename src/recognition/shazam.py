@@ -1,5 +1,3 @@
-from unittest import result
-
 from shazamio import Shazam
 
 from Models.recognized_track import RecognizedTrack
@@ -16,22 +14,22 @@ class ShazamRecognizer:
 
         track = result.get("track")
 
-        if track is None:
+        if not track or not track.get("title") or not track.get("subtitle"):
             return None
         
         album = ""
 
-        for section in track.get("sections", []):
-            if section["type"] == "SONG":
-                for item in section.get("metadata", []):
-                    if item["title"] == "Album":
-                        album = item["text"]
+        for section in (track.get("sections") or []):
+            if section.get("type") == "SONG":
+                for item in (section.get("metadata") or []):
+                    if item.get("title") == "Album":
+                        album = item.get("text") or ""
 
         return RecognizedTrack(
             title=track["title"],
             artist=track["subtitle"],
             album=album,
-            cover_url=track["images"]["coverart"],
-            isrc=track["isrc"],
-            genre=track["genres"]["primary"]
+            cover_url=(track.get("images") or {}).get("coverart") or "",
+            isrc=track.get("isrc") or "",
+            genre=(track.get("genres") or {}).get("primary") or ""
         )

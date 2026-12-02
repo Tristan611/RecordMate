@@ -1,4 +1,5 @@
 import asyncio
+from time import monotonic
 
 from audio.manager import AudioManager
 from core.state import State
@@ -13,6 +14,8 @@ class RecordMate:
     SCAN_INTERVAL_SECONDS = 5
     AUDIO_THRESHOLD = 300.0
     LEVEL_CHECK_DURATION = 1
+    RECOGNITION_SAMPLE_SECONDS = 8
+    RECOGNITION_TIMEOUT_SECONDS = 20
 
     def __init__(self, display):
         self.display = display
@@ -28,7 +31,8 @@ class RecordMate:
         self.no_music_count = 0
         self.max_no_music_count = 3
 
-        self.spotify_manager.start()
+        self.spotify_task: asyncio.Task | None = None
+        self.spotify_started = False
 
         self.events.subscribe(
             Events.TRACK_CHANGED,
@@ -117,6 +121,42 @@ class RecordMate:
         self.display.clear_track()
         print("[EVENT] Geen actieve track meer.")
 
+    @staticmethod
+    def is_same_track(track, current_track) -> bool:
+        if track.isrc and current_track.isrc:
+            return track.isrc == current_track.isrc
+
+        return (track.artist.casefold(), track.title.casefold()) == (
+            current_track.artist.casefold(),
+            current_track.title.casefold(),
+        )
+
+    def play_spotify(self, track) -> bool:
+        if not self.spotify_started:
+            self.spotify_manager.start()
+            self.spotify_started = True
+
+        return self.spotify_manager.play(track)
+
+    async def sync_spotify(self, track) -> None:
+        while track is not None:
+            started_at = monotonic()
+            try:
+                success = await asyncio.to_thread(self.play_spotify, track)
+            except Exception as error:
+                outcome = f"fout ({type(error).__name__})"
+            else:
+                outcome = "afspelen gestart" if success else "afspelen niet gestart"
+
+            print(
+                f"[SPOTIFY] {track.artist} - {track.title}: {outcome} "
+                f"({monotonic() - started_at:.1f} s)"
+            )
+
+            if self.current_track is track:
+                return
+            track = self.current_track
+
     async def run_pipeline(self):
         #
         # IDLE / AUDIO DETECTION
@@ -154,7 +194,8 @@ class RecordMate:
         print("      Live-opname wordt gestart...")
 
         audio_file = await asyncio.to_thread(
-            self.audio_manager.record_sample
+            self.audio_manager.record_sample,
+            duration=self.RECOGNITION_SAMPLE_SECONDS,
         )
 
         if not audio_file.exists():
@@ -170,31 +211,43 @@ class RecordMate:
         self.state.set(State.RECOGNIZING)
 
         print("\n[2/4] Nummer herkennen...")
+        started_at = monotonic()
 
-        recognized_track = await self.recognition_manager.recognize(
-            audio_file
-        )
+        try:
+            recognized_track = await asyncio.wait_for(
+                self.recognition_manager.recognize(audio_file),
+                timeout=self.RECOGNITION_TIMEOUT_SECONDS,
+            )
+        except TimeoutError:
+            print(f"[SHAZAM] Time-out na {monotonic() - started_at:.1f} s")
+            self.state.set(State.IDLE)
+            return
+        except Exception as error:
+            print(
+                f"[SHAZAM] Fout na {monotonic() - started_at:.1f} s: "
+                f"{type(error).__name__}"
+            )
+            self.state.set(State.IDLE)
+            return
 
         if recognized_track is None:
-            self.register_no_music("Geen nummer herkend")
+            self.register_no_music(
+                f"[SHAZAM] Geen match na {monotonic() - started_at:.1f} s"
+            )
             self.state.set(State.IDLE)
             return
 
         # Er is een geldige track herkend.
         self.no_music_count = 0
 
-        current_isrc = (
-            self.current_track.isrc
-            if self.current_track is not None
-            else None
+        print(
+            f"[SHAZAM] Match na {monotonic() - started_at:.1f} s: "
+            f"{recognized_track.artist} - {recognized_track.title}"
         )
-
-        print(f"Current ISRC : {recognized_track.isrc}")
-        print(f"Previous ISRC: {current_isrc}")
 
         if (
             self.current_track is not None
-            and recognized_track.isrc == self.current_track.isrc
+            and self.is_same_track(recognized_track, self.current_track)
         ):
             print(
                 "Nummer is al actief. "
@@ -203,46 +256,14 @@ class RecordMate:
             self.state.set(State.IDLE)
             return
 
-        print("OK: Nieuw nummer herkend")
-        print(f"    Artiest : {recognized_track.artist}")
-        print(f"    Nummer  : {recognized_track.title}")
-        print(f"    Album   : {recognized_track.album}")
-
-        #
-        # SEARCHING
-        #
-        self.state.set(State.SEARCHING)
-
-        print("\n[3/4] Spotify zoeken en playback starten...")
-
-        success = await asyncio.to_thread(
-            self.spotify_manager.play,
-            recognized_track,
-        )
-        
-        if not success:
-            self.state.set(State.ERROR)
-            print("Spotify playback mislukt.")
-            return
-
-        #
-        # PLAYING
-        #
         self.current_track = recognized_track
-        self.events.emit(
-            Events.TRACK_CHANGED,
-            self.current_track,
-        )
+        self.events.emit(Events.TRACK_CHANGED, recognized_track)
         self.state.set(State.PLAYING)
-        await asyncio.sleep(2)
-        print("OK: Playback gestart")
-        print(
-            f"Current track: "
-            f"{self.current_track.artist} - "
-            f"{self.current_track.title}"
-        )
 
-        self.state.set(State.IDLE)
+        if self.spotify_task is None or self.spotify_task.done():
+            self.spotify_task = asyncio.create_task(
+                self.sync_spotify(recognized_track)
+            )
 
     async def run(self):
         self.print_header()
@@ -253,4 +274,6 @@ class RecordMate:
                 await asyncio.sleep(self.SCAN_INTERVAL_SECONDS)
 
         except asyncio.CancelledError:
-            pass
+            if self.spotify_task is not None and not self.spotify_task.done():
+                self.spotify_task.cancel()
+                await asyncio.gather(self.spotify_task, return_exceptions=True)

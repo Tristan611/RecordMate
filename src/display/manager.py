@@ -16,10 +16,14 @@ from PySide6.QtWidgets import (
     QGraphicsDropShadowEffect,
     QHBoxLayout,
     QLabel,
+    QPushButton,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
+
+
+from display.record_picker import RecordPicker
 
 
 class VinylWidget(QWidget):
@@ -331,11 +335,14 @@ class DisplayManager(QWidget):
         self.page_stack = QStackedWidget()
         self.page_stack.setObjectName("pageStack")
 
+        self.record_picker = RecordPicker(self.close_record_picker)
         self.status_page = self.build_status_page()
         self.playing_page = self.build_playing_page()
 
         self.page_stack.addWidget(self.status_page)
         self.page_stack.addWidget(self.playing_page)
+        self.page_stack.addWidget(self.record_picker)
+        self.return_page = self.status_page
 
         root_layout = QVBoxLayout(self)
         root_layout.setContentsMargins(0, 0, 0, 0)
@@ -430,10 +437,10 @@ class DisplayManager(QWidget):
 
         center_layout = QVBoxLayout(center_panel)
         center_layout.setContentsMargins(
-            70,
-            45,
-            70,
-            45,
+            56,
+            18,
+            56,
+            18,
         )
         center_layout.setSpacing(12)
 
@@ -443,7 +450,7 @@ class DisplayManager(QWidget):
         center_layout.addWidget(
             self.date_label
         )
-        center_layout.addSpacing(32)
+        center_layout.addSpacing(12)
         center_layout.addWidget(
             self.weather_label
         )
@@ -453,21 +460,25 @@ class DisplayManager(QWidget):
 
         page_layout = QVBoxLayout(page)
         page_layout.setContentsMargins(
-            80,
-            55,
-            80,
-            55,
+            30,
+            18,
+            30,
+            18,
         )
-        page_layout.setSpacing(20)
+        page_layout.setSpacing(10)
 
-        page_layout.addWidget(
-            self.brand_label
-        )
+        pick_record = QPushButton("Kies een plaat")
+        pick_record.setObjectName("pickRecordButton")
+        pick_record.setMinimumSize(250, 58)
+        pick_record.clicked.connect(self.open_record_picker)
+
+        page_layout.addWidget(self.brand_label)
         page_layout.addStretch(1)
         page_layout.addWidget(
             center_panel,
             alignment=Qt.AlignmentFlag.AlignCenter,
         )
+        page_layout.addWidget(pick_record, alignment=Qt.AlignmentFlag.AlignCenter)
         page_layout.addStretch(1)
         page_layout.addWidget(
             self.state_title_label
@@ -651,8 +662,26 @@ class DisplayManager(QWidget):
                 letter-spacing: 7px;
             }}
 
+            QPushButton#pickRecordButton {{
+                background: {self.accent_color};
+                color: #1d1510;
+                border: 1px solid {self.accent_color};
+                border-radius: 14px;
+                font-size: 22px;
+                font-weight: 700;
+                padding: 0 24px;
+            }}
+
+            QPushButton#pickRecordButton:hover {{
+                background: #e4b98e;
+            }}
+
+            QPushButton#pickRecordButton:pressed {{
+                background: #aa7650;
+            }}
+
             QFrame#statusCenterPanel {{
-                min-width: 620px;
+                min-width: 430px;
                 background-color: {self.PANEL_COLOR};
                 border: 2px solid {self.accent_color};
                 border-radius: 28px;
@@ -660,7 +689,7 @@ class DisplayManager(QWidget):
 
             QLabel#clockLabel {{
                 color: white;
-                font-size: 112px;
+                font-size: 90px;
                 font-weight: 700;
             }}
 
@@ -731,17 +760,31 @@ class DisplayManager(QWidget):
     # Pagina wisselen
     # ---------------------------------------------------------
 
+    def open_record_picker(self) -> None:
+        self.return_page = self.page_stack.currentWidget()
+        self.page_stack.setCurrentWidget(self.record_picker)
+        self.record_picker.spin()
+
+    def close_record_picker(self) -> None:
+        self.page_stack.setCurrentWidget(self.return_page)
+
+    def show_base_page(self, page: QWidget) -> None:
+        if self.page_stack.currentWidget() is self.record_picker:
+            self.return_page = page
+        else:
+            self.page_stack.setCurrentWidget(page)
+
     def show_status_page(self) -> None:
         """
         Toont de statuspagina.
         """
-        self.page_stack.setCurrentWidget(self.status_page)
+        self.show_base_page(self.status_page)
 
     def show_playing_page(self) -> None:
         """
         Toont het Now Playing scherm.
         """
-        self.page_stack.setCurrentWidget(self.playing_page)
+        self.show_base_page(self.playing_page)
 
     # ---------------------------------------------------------
     # Status schermen
