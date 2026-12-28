@@ -11,6 +11,7 @@ RecordMate is een vinylmaatje op een Raspberry Pi. Het luistert mee met de plate
 - Klok en actueel weer in rust, via Open-Meteo
 - Bijhouden wat je draait, met een statistiekscherm: veeg op het hoofdscherm naar rechts
 - Een willekeurige plaat uit je Discogs-collectie kiezen met de Record Picker
+- Raad de plaat: een spelletje waarin een hoes uit je collectie langzaam scherp wordt
 
 Wat er nog gaat komen staat in de [roadmap](ROADMAP.md).
 

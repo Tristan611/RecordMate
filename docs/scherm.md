@@ -65,6 +65,18 @@ Een scherm toevoegen:
 - Begint een veeg op een knop, dan laat RecordMate die knop buiten beeld los.
   Laat een tik daarom pas tellen bij het loslaten, zoals `QPushButton` doet.
 
+## Raad de plaat
+
+Veeg vanaf het hoofdscherm met je vinger naar links. Een hoes uit je
+Discogs-collectie wordt in 24 seconden scherp, met vier platen om uit te
+kiezen. Snel goed raden levert tot 100 punten op, en een spel duurt vijf platen.
+Het spel gebruikt dezelfde `DISCOGS_USERNAME` en `DISCOGS_TOKEN` als de Record
+Picker en heeft minstens vijf vinylplaten met een hoes nodig.
+
+- `guess_game.py`: spelregels, tempo en vervagen. Alle vervagingen worden
+  vooraf gemaakt, buiten het scherm om, zodat het op de Pi vloeiend blijft.
+- `guess_page.py`: het scherm zelf.
+
 ## Testen
 
 ```bash
