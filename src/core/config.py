@@ -16,6 +16,14 @@ class Config:
 
     acoustid_api_key: str = os.getenv("ACOUSTID_API_KEY", "")
 
+    # Leeg laten om de USB-geluidskaart automatisch te zoeken.
+    audio_device: str = os.getenv("AUDIO_DEVICE", "")
+
+    # Positief als Spotify achterloopt op de plaat, negatief als het voorloopt.
+    spotify_sync_offset_ms: int = int(
+        os.getenv("SPOTIFY_SYNC_OFFSET_MS") or 0
+    )
+
     app_env: str = os.getenv("APP_ENV", "development")
     log_level: str = os.getenv("LOG_LEVEL", "INFO")
 

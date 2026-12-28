@@ -10,3 +10,27 @@ class RecognizedTrack:
     isrc: str
     genre: str
     confidence: float | None = None
+
+    # Plek in het nummer (seconden) waar de opname begon, volgens Shazam.
+    offset_seconds: float | None = None
+    # time.monotonic() op het moment dat de opname begon.
+    recorded_at: float | None = None
+
+    def is_same_as(self, other: "RecognizedTrack") -> bool:
+        if self.isrc and self.isrc == other.isrc:
+            return True
+
+        # Shazam wisselt soms tussen uitgaven (en dus ISRC's) van een nummer.
+        return (self.artist.casefold(), self.title.casefold()) == (
+            other.artist.casefold(),
+            other.title.casefold(),
+        )
+
+    def position_ms(self, now: float) -> int | None:
+        """Waar de plaat op tijdstip `now` (time.monotonic()) is."""
+        if self.offset_seconds is None or self.recorded_at is None:
+            return None
+
+        return round(
+            (self.offset_seconds + now - self.recorded_at) * 1000
+        )

@@ -2,10 +2,11 @@ import asyncio
 from time import monotonic
 
 from audio.manager import AudioManager
+from audio.recorder import AudioError
 from core.state import State
 from core.state_manager import StateManager
 from recognition.manager import RecognitionManager
-from spotify.manager import SpotifyManager
+from spotify.sync import SpotifySync
 from core.event_manager import EventManager
 from core.events import Events
 from weather.manager import WeatherManager
@@ -17,6 +18,14 @@ class RecordMate:
     RECOGNITION_SAMPLE_SECONDS = 8
     RECOGNITION_TIMEOUT_SECONDS = 20
 
+    # Na stilte sneller opnieuw meten, zodat Spotify snel mee stopt.
+    SILENCE_INTERVAL_SECONDS = 1
+    MAX_SILENCE_COUNT = 4
+    MAX_NO_MATCH_COUNT = 3
+
+    # Pas na meerdere fouten op rij een foutscherm tonen.
+    MAX_ERROR_COUNT = 3
+
     def __init__(self, display):
         self.display = display
 
@@ -25,14 +34,13 @@ class RecordMate:
         self.weather_manager = WeatherManager()
         self.recognition_manager = RecognitionManager()
         self.audio_manager = AudioManager()
-        self.spotify_manager = SpotifyManager()
+        self.spotify_sync = SpotifySync()
 
         self.current_track = None
-        self.no_music_count = 0
-        self.max_no_music_count = 3
-
-        self.spotify_task: asyncio.Task | None = None
-        self.spotify_started = False
+        self.silence_count = 0
+        self.no_match_count = 0
+        self.error_count = 0
+        self.error_message = "Something went wrong"
 
         self.events.subscribe(
             Events.TRACK_CHANGED,
@@ -78,30 +86,67 @@ class RecordMate:
                 pass
 
             case State.ERROR:
-                self.display.show_error("Something went wrong")
+                self.display.show_error(self.error_message)
 
     def print_header(self):
         print("=" * 45)
         print("                 RecordMate")
         print("=" * 45)
 
-    def register_no_music(self, message: str) -> None:
-        self.no_music_count += 1
-
+    def register_silence(self) -> None:
+        self.silence_count += 1
         print(
-            f"{message} "
-            f"({self.no_music_count}/{self.max_no_music_count})."
+            f"Geen muziek gedetecteerd "
+            f"({self.silence_count}/{self.MAX_SILENCE_COUNT})."
         )
 
-        if self.no_music_count >= self.max_no_music_count:
-            if self.current_track is not None:
-                self.current_track = None
+        # Ook zonder huidig nummer: een mislukte pauze wordt zo herhaald.
+        if self.current_track is None or (
+            self.silence_count >= self.MAX_SILENCE_COUNT
+        ):
+            self.clear_current_track()
 
-                self.events.emit(Events.TRACK_CLEARED)
+    def register_no_match(self, message: str) -> None:
+        self.no_match_count += 1
+        print(f"{message} ({self.no_match_count}/{self.MAX_NO_MATCH_COUNT}).")
 
-                print("Muziek is gestopt. Huidige track is gewist.")
+        if self.no_match_count >= self.MAX_NO_MATCH_COUNT:
+            self.clear_current_track()
 
-            self.no_music_count = 0
+    def clear_current_track(self) -> None:
+        self.silence_count = 0
+        self.no_match_count = 0
+        self.spotify_sync.follow(None)
+
+        if self.current_track is None:
+            return
+
+        self.current_track = None
+        self.events.emit(Events.TRACK_CLEARED)
+        print("Muziek is gestopt. Huidige track is gewist.")
+
+    def register_error(self, error: Exception) -> None:
+        self.error_count += 1
+        print(
+            f"[FOUT] {type(error).__name__}: {error} "
+            f"({self.error_count} op rij). Nieuwe poging volgt."
+        )
+
+        if self.error_count == self.MAX_ERROR_COUNT:
+            self.error_message = (
+                "No sound input. Check the USB cable."
+                if isinstance(error, AudioError)
+                else "Something went wrong"
+            )
+            self.state.set(State.ERROR)
+
+    def register_recovery(self) -> None:
+        """Opnemen werkt weer; haal een eventueel foutscherm weg."""
+        had_error_screen = self.state.current is State.ERROR
+        self.state.set(State.IDLE)
+
+        if had_error_screen and self.current_track is not None:
+            self.display.show_playing(self.current_track)
 
     def on_track_changed(self, track) -> None:
 
@@ -121,42 +166,6 @@ class RecordMate:
         self.display.clear_track()
         print("[EVENT] Geen actieve track meer.")
 
-    @staticmethod
-    def is_same_track(track, current_track) -> bool:
-        if track.isrc and current_track.isrc:
-            return track.isrc == current_track.isrc
-
-        return (track.artist.casefold(), track.title.casefold()) == (
-            current_track.artist.casefold(),
-            current_track.title.casefold(),
-        )
-
-    def play_spotify(self, track) -> bool:
-        if not self.spotify_started:
-            self.spotify_manager.start()
-            self.spotify_started = True
-
-        return self.spotify_manager.play(track)
-
-    async def sync_spotify(self, track) -> None:
-        while track is not None:
-            started_at = monotonic()
-            try:
-                success = await asyncio.to_thread(self.play_spotify, track)
-            except Exception as error:
-                outcome = f"fout ({type(error).__name__})"
-            else:
-                outcome = "afspelen gestart" if success else "afspelen niet gestart"
-
-            print(
-                f"[SPOTIFY] {track.artist} - {track.title}: {outcome} "
-                f"({monotonic() - started_at:.1f} s)"
-            )
-
-            if self.current_track is track:
-                return
-            track = self.current_track
-
     async def run_pipeline(self):
         #
         # IDLE / AUDIO DETECTION
@@ -171,8 +180,6 @@ class RecordMate:
                 weather,
             )
 
-        self.state.set(State.IDLE)
-
         print("\nControleren op audiosignaal...")
 
         has_audio = await asyncio.to_thread(
@@ -181,9 +188,13 @@ class RecordMate:
             self.LEVEL_CHECK_DURATION,
         )
 
+        self.register_recovery()
+
         if not has_audio:
-            self.register_no_music("Geen muziek gedetecteerd")
+            self.register_silence()
             return
+
+        self.silence_count = 0
 
         #
         # LISTENING
@@ -198,10 +209,8 @@ class RecordMate:
             duration=self.RECOGNITION_SAMPLE_SECONDS,
         )
 
-        if not audio_file.exists():
-            self.state.set(State.ERROR)
-            print(f"FOUT: Audiobestand niet gevonden: {audio_file}")
-            return
+        # Terugrekenen vanaf het eind: arecord heeft zelf ook opstarttijd.
+        recorded_at = monotonic() - self.RECOGNITION_SAMPLE_SECONDS
 
         print(f"OK: Audio opgenomen: {audio_file}")
 
@@ -231,14 +240,15 @@ class RecordMate:
             return
 
         if recognized_track is None:
-            self.register_no_music(
+            self.register_no_match(
                 f"[SHAZAM] Geen match na {monotonic() - started_at:.1f} s"
             )
             self.state.set(State.IDLE)
             return
 
         # Er is een geldige track herkend.
-        self.no_music_count = 0
+        self.no_match_count = 0
+        recognized_track.recorded_at = recorded_at
 
         print(
             f"[SHAZAM] Match na {monotonic() - started_at:.1f} s: "
@@ -247,12 +257,10 @@ class RecordMate:
 
         if (
             self.current_track is not None
-            and self.is_same_track(recognized_track, self.current_track)
+            and recognized_track.is_same_as(self.current_track)
         ):
-            print(
-                "Nummer is al actief. "
-                "Spotify wordt niet opnieuw gestart."
-            )
+            print("Nummer is al actief. Spotify wordt alleen bijgestuurd.")
+            self.spotify_sync.follow(recognized_track)
             self.state.set(State.IDLE)
             return
 
@@ -260,20 +268,24 @@ class RecordMate:
         self.events.emit(Events.TRACK_CHANGED, recognized_track)
         self.state.set(State.PLAYING)
 
-        if self.spotify_task is None or self.spotify_task.done():
-            self.spotify_task = asyncio.create_task(
-                self.sync_spotify(recognized_track)
-            )
+        self.spotify_sync.follow(recognized_track)
 
     async def run(self):
         self.print_header()
 
         try:
             while True:
-                await self.run_pipeline()
-                await asyncio.sleep(self.SCAN_INTERVAL_SECONDS)
+                try:
+                    await self.run_pipeline()
+                    self.error_count = 0
+                except Exception as error:
+                    self.register_error(error)
+
+                await asyncio.sleep(
+                    self.SILENCE_INTERVAL_SECONDS
+                    if self.silence_count > 0 and self.current_track is not None
+                    else self.SCAN_INTERVAL_SECONDS
+                )
 
         except asyncio.CancelledError:
-            if self.spotify_task is not None and not self.spotify_task.done():
-                self.spotify_task.cancel()
-                await asyncio.gather(self.spotify_task, return_exceptions=True)
+            await self.spotify_sync.stop()
