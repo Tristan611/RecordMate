@@ -45,8 +45,8 @@ def main_artist(name: str) -> str:
     return re.split(r"\s+(?:feat|ft|featuring)\b\.?", name, flags=re.IGNORECASE)[0].strip()
 
 
-def album_key(play: Play) -> tuple[str, str]:
-    return EDITION.sub("", play.album).strip().casefold(), main_artist(play.artist).casefold()
+def album_key(title: str, artist: str) -> tuple[str, str]:
+    return EDITION.sub("", title).strip().casefold(), main_artist(artist).casefold()
 
 
 def count_albums(plays: list[Play]) -> list[Album]:
@@ -61,7 +61,7 @@ def count_albums(plays: list[Play]) -> list[Album]:
     for play in sorted(plays, key=lambda play: play.started_at):
         if not play.album:
             continue
-        key, title = album_key(play), play.title.casefold()
+        key, title = album_key(play.album, play.artist), play.title.casefold()
         if play.apple_album_id:
             key = keys_by_id.setdefault(play.apple_album_id, key)
         album = albums.setdefault(key, Album(

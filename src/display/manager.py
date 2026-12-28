@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QApplication, QStackedWidget, QWidget
 
 from display import theme
 from display.cover_loader import CoverLoader, CoverStore
+from display.gems import GemFinder
 from display.idle_page import IdlePage
 from display.overlay import Overlay, is_night, read_time
 from display.playing_page import PlayingPage
@@ -79,6 +80,10 @@ class DisplayManager(QWidget):
         covers = CoverStore(self.COVER_DIR)
         self.stats_page = StatsPage(covers, self.current_time)
         self.add_side_page(self.stats_page, LEFT)
+        self.gem_finder = GemFinder(covers, self.current_time, self)
+        self.stats_page.plays_changed.connect(self.gem_finder.set_plays)
+        self.idle_page.gem_wanted.connect(self.gem_finder.search)
+        self.gem_finder.found.connect(self.idle_page.show_gem)
         self.cover_loader = CoverLoader(covers, self)
         self.cover_loader.loaded.connect(self.playing_page.set_cover)
 

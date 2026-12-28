@@ -19,6 +19,7 @@ class Record:
     title: str
     artist: str
     cover_url: str = ""
+    large_cover_url: str = ""
 
 
 def load_collection(username: str, token: str) -> list[Record]:
@@ -43,6 +44,7 @@ def load_collection(username: str, token: str) -> list[Record]:
                         info["title"],
                         ", ".join(artist["name"] for artist in info["artists"]),
                         info.get("thumb") or info.get("cover_image") or "",
+                        info.get("cover_image") or info.get("thumb") or "",
                     )
             if page >= data["pagination"]["pages"]:
                 return list(records.values())
