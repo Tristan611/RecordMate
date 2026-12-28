@@ -4,7 +4,13 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from audio.listener import CHUNK_BYTES, AudioError, AudioListener, Chunk
+from audio.listener import (
+    CHUNK_BYTES,
+    AudioError,
+    AudioListener,
+    Chunk,
+    amplify,
+)
 
 LISTING = """**** List of CAPTURE Hardware Devices ****
 card {number}: CODEC [USB Audio CODEC], device 0: USB Audio [USB Audio]
@@ -67,6 +73,15 @@ class ListenerTest(unittest.TestCase):
         self.listener.start()
         with self.assertRaises(AudioError):
             self.listener.read()
+
+    def test_amplifies_only_soft_sound(self):
+        def sound(level):
+            return Chunk(level.to_bytes(2, "little") * 1000, 0)
+
+        soft = Chunk(amplify(sound(120).data), 0)
+        self.assertAlmostEqual(soft.level, 2000, delta=20)
+        self.assertEqual(amplify(sound(5000).data), sound(5000).data)
+        self.assertEqual(amplify(bytes(100)), bytes(100))
 
     def test_level_is_rms(self):
         chunk = Chunk((1000).to_bytes(2, "little") * 1000, 0)

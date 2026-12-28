@@ -41,6 +41,10 @@ async def main():
 
 
 if __name__ == "__main__":
+    # Meldingen meteen in recordmate.log zetten. Dit hoort hier, omdat
+    # scale_to_screen de app zonder de optie -u opnieuw start.
+    sys.stdout.reconfigure(line_buffering=True)
+
     scale_to_screen()
 
     import core.config  # noqa: F401  (leest .env voordat de schermen starten)

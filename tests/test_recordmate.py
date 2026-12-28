@@ -1,5 +1,7 @@
 import asyncio
+import io
 import unittest
+import wave
 from unittest.mock import MagicMock, patch
 
 from audio.listener import CHUNK_SECONDS, AudioError, Chunk
@@ -40,11 +42,15 @@ class RecordMateTest(unittest.IsolatedAsyncioTestCase):
         self.now = 0.0
         self.answers = []      # (tijdstip, future, antwoord)
         self.requested_at = []
+        self.sample_seconds = []
         self.delay = 1.0
         self.playing = None    # wat Shazam zou herkennen
         self.app.recognition_manager.recognize = self.fake_shazam
 
-    async def fake_shazam(self, _wav):
+    async def fake_shazam(self, wav):
+        with wave.open(io.BytesIO(wav)) as recording:
+            samples = recording.getnframes()
+        self.sample_seconds.append(samples / len(LOUD) * 4 * CHUNK_SECONDS)
         self.requested_at.append(self.now)
         future = asyncio.get_running_loop().create_future()
         self.answers.append((self.now + self.delay, future, self.playing))
@@ -90,6 +96,14 @@ class RecordMateTest(unittest.IsolatedAsyncioTestCase):
         await self.play("stil", 3)
         await self.play(song("A"), 5.5, INTRO)
         self.display.show_playing.assert_called_once()
+
+    async def test_difficult_song_gets_longer_sample(self):
+        await self.play(None, 17)
+        self.assertEqual(self.sample_seconds, [4, 7, 10, 12, 12])
+
+    async def test_known_song_uses_short_sample(self):
+        await self.play(song("A"), 40)
+        self.assertEqual(max(self.sample_seconds), 8)
 
     async def test_keeps_trying_while_connection_hangs(self):
         self.delay = 1000
@@ -167,7 +181,7 @@ class RecordMateTest(unittest.IsolatedAsyncioTestCase):
 
         self.requested_at.clear()
         await self.play(None, 60)
-        self.assertLessEqual(len(self.requested_at), 8)
+        self.assertLessEqual(len(self.requested_at), 12)
 
     async def test_failed_pause_is_repeated(self):
         await self.play(song("A"), 10)

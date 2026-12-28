@@ -15,6 +15,9 @@ async def _log_exception(_session, _context, params) -> None:
 
 
 class ShazamRecognizer:
+    # Van langere opnames gebruikt Shazam alleen het midden, en dan klopt de
+    # gemeten positie in het nummer niet meer.
+    MAX_SECONDS = 12
 
     def __init__(self):
         # Standaard probeert shazamio het 20 keer met steeds langere pauzes,
@@ -29,7 +32,10 @@ class ShazamRecognizer:
         )
         http_client.trace_config.on_request_end.append(_log_status)
         http_client.trace_config.on_request_exception.append(_log_exception)
-        self.shazam = Shazam(http_client=http_client)
+        self.shazam = Shazam(
+            http_client=http_client,
+            segment_duration_seconds=self.MAX_SECONDS,
+        )
 
     async def recognize(self, audio: str | bytes):
         """Herkent een geluidsbestand (pad) of de inhoud ervan."""
