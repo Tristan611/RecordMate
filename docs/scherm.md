@@ -29,13 +29,15 @@ herkend, tot je het scherm aanraakt, of hooguit drie minuten.
 
 Er komt alleen een seintje als het zeker genoeg is:
 
+- `DISCOGS_TOKEN` staat in `.env`, want zonder geeft Discogs geen nummerlijsten;
 - de plaat staat in je collectie en Discogs vermeldt de kanten (A1, B1);
 - minstens twee nummers kwamen in de volgorde van die plaat voorbij, of het is
   een single;
 - heb je meerdere persingen, dan geven ze allemaal hetzelfde aan.
 
 De eerste keer haalt RecordMate elke 3 seconden één nummerlijst op, dus 300
-platen duren ongeveer een kwartier. Daarna komt alles van de Pi zelf, uit
+platen duren ongeveer een kwartier. In het logboek staat dan hoeveel platen
+een bruikbare kantindeling hebben. Daarna komt alles van de Pi zelf, uit
 `~/.cache/recordmate/discogs`. Heb je iets op Discogs verbeterd, gooi die map
 dan weg en start RecordMate opnieuw.
 

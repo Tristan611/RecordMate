@@ -29,7 +29,7 @@ class DiscogsLibrary:
     FOLDER = Path.home() / ".cache" / "recordmate" / "discogs"
 
     COLLECTION_MAX_AGE_SECONDS = 24 * 3600
-    # Discogs staat zonder token 25 aanvragen per minuut toe.
+    # Ruim onder de limiet, zodat ook de Record Picker nog bij Discogs kan.
     PAUSE_SECONDS = 3
     RETRY_SECONDS = 600
 
@@ -101,12 +101,15 @@ class DiscogsLibrary:
         if not self.username:
             print("[DISCOGS] Geen DISCOGS_USERNAME in .env, dus geen seintje om te draaien.")
             return
+        if not self.token:
+            print("[DISCOGS] Zonder DISCOGS_TOKEN in .env geeft Discogs geen nummerlijsten.")
         while True:
             pause = self.COLLECTION_MAX_AGE_SECONDS
             try:
                 await self._update()
             except Exception as error:
-                print(f"[DISCOGS] Bijwerken mislukt ({type(error).__name__}), later opnieuw.")
+                status = getattr(getattr(error, "response", None), "status_code", "")
+                print(f"[DISCOGS] Bijwerken mislukt ({type(error).__name__} {status}), later opnieuw.")
                 pause = self.RETRY_SECONDS
             await asyncio.sleep(pause)
 
@@ -121,7 +124,15 @@ class DiscogsLibrary:
         for release_id in missing:
             await asyncio.to_thread(self._download_tracklist, release_id)
             await asyncio.sleep(self.PAUSE_SECONDS)
-        print(f"[DISCOGS] {len(self.collection)} platen klaar, {len(missing)} nieuw opgehaald.")
+        usable = await asyncio.to_thread(self._count_usable)
+        print(
+            f"[DISCOGS] {len(self.collection)} platen klaar, {len(missing)} nieuw "
+            f"opgehaald, {usable} met kantindeling."
+        )
+
+    def _count_usable(self) -> int:
+        with self.lock:
+            return sum(bool(self._record(release_id).sides) for release_id in self.collection)
 
     def _is_fresh(self) -> bool:
         with self.lock:
