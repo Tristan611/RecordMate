@@ -66,6 +66,19 @@ class DiscogsLibrary:
                     placements += find_on_record(record, track.title, track.artist)
             return placements
 
+    def all_records(self) -> list[Record]:
+        """
+        Elke vinylplaat uit de collectie, met grote hoes maar zonder kanten.
+        Leeg zolang de collectie nog niet is opgehaald. Leest alleen van schijf.
+        """
+        with self.lock:
+            if self.collection is None:
+                self._read_collection()
+            return [
+                Record(key, info["title"], tuple(info["artists"]), cover_url=info["cover_url"])
+                for key, info in (self.collection or {}).items()
+            ]
+
     def _record(self, release_id: int) -> Record:
         if release_id not in self.records:
             tracklist = self._read(self._release_path(release_id))
@@ -76,7 +89,8 @@ class DiscogsLibrary:
                     raise LookupIncomplete(type(error).__name__) from error
             info = self.collection[release_id]
             self.records[release_id] = Record(
-                release_id, info["title"], tuple(info["artists"]), parse_sides(tracklist)
+                release_id, info["title"], tuple(info["artists"]), parse_sides(tracklist),
+                info["cover_url"],
             )
         return self.records[release_id]
 
@@ -127,6 +141,7 @@ class DiscogsLibrary:
                     collection[item["id"]] = {
                         "title": info["title"],
                         "artists": [artist["name"] for artist in info["artists"]],
+                        "cover_url": info.get("cover_image") or info.get("thumb") or "",
                     }
             pages = data["pagination"]["pages"]
             page += 1

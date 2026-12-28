@@ -41,6 +41,7 @@ class Record:
     title: str
     artists: tuple[str, ...]
     sides: tuple[Side, ...] = ()
+    cover_url: str = ""
 
     @property
     def artist(self) -> str:

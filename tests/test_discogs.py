@@ -253,7 +253,7 @@ class LibraryTest(unittest.IsolatedAsyncioTestCase):
         return {"pagination": {"pages": 1}, "releases": [
             {"id": number, "basic_information": {
                 "title": f"Plaat {number}", "artists": [{"name": "Artiest"}],
-                "formats": [{"name": name}]}}
+                "cover_image": "groot", "thumb": "klein", "formats": [{"name": name}]}}
             for number, name in enumerate(formats, 1)
         ]}
 
@@ -266,6 +266,10 @@ class LibraryTest(unittest.IsolatedAsyncioTestCase):
         offline = self.library({})
         await offline._update()
         self.assertEqual(offline.find(heard("Nummer A1"))[0].record.title, "Plaat 1")
+        self.assertEqual(
+            [(r.id, r.artist, r.cover_url) for r in offline.all_records()],
+            [(1, "Artiest", "groot")],
+        )
         self.assertEqual(len(self.calls), 2)
         saved = "".join(p.read_text() for p in self.folder.rglob("*.json"))
         self.assertNotIn("geheim", saved)
