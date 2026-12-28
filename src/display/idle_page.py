@@ -29,6 +29,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QPushButton, QWidget
 
 from display import theme
+from display.gems import Gem
 from display.vinyl import LABEL_SHARE, SHADOW, render_disc, render_label
 from display.weather_icon import paint_weather_icon
 
@@ -46,9 +47,14 @@ class IdlePage(QWidget):
     CARD_X = (40, 128, 236, 324)
     CARD_Y = 74
     PHOTO_SECONDS = 30
+    # Af en toe ligt er een vergeten plaat op het rustscherm, verder blijft het stil.
+    FIRST_GEM_SECONDS = 60
+    GEM_EVERY_SECONDS = 600
+    GEM_SECONDS = 120
 
     pick_requested = Signal()
     photo_ready = Signal(QImage)
+    gem_wanted = Signal()
 
     def __init__(self, photo_dir: Path, place: str):
         super().__init__()
@@ -92,6 +98,10 @@ class IdlePage(QWidget):
         self.photo_timer.setInterval(self.PHOTO_SECONDS * 1000)
         self.photo_timer.timeout.connect(self.next_photo)
         self.photo_ready.connect(self.show_photo)
+        self.gem: Gem | None = None
+        self.gem_timer = QTimer(self)
+        self.gem_timer.setSingleShot(True)
+        self.gem_timer.timeout.connect(self.next_gem)
 
     def animation(self, duration, slot) -> QVariantAnimation:
         animation = QVariantAnimation(self)
@@ -143,7 +153,7 @@ class IdlePage(QWidget):
     # --- foto's -----------------------------------------------------------
 
     def next_photo(self) -> None:
-        if self.loading_photo or self.night:
+        if self.loading_photo or self.night or self.gem:
             return
         if not self.photo_queue:
             try:
@@ -184,10 +194,33 @@ class IdlePage(QWidget):
         if image.isNull():
             print("[DISPLAY] Foto kon niet worden gelezen en wordt overgeslagen.")
             return
-        self.old_panel = self.panel
-        self.panel = self.render_photo(image)
+        if self.gem is None:
+            self.fade_to(self.render_photo(image))
+
+    def fade_to(self, panel: QPixmap) -> None:
+        self.old_panel, self.panel = self.panel, panel
         self.panel_animation.stop()
         self.panel_animation.start()
+
+    # --- vergeten parels --------------------------------------------------
+
+    def next_gem(self) -> None:
+        if self.gem is not None:
+            self.gem = None
+            self.fade_to(self.render_vinyl_panel())
+            # Staan er eigen foto's, dan gaan die weer verder.
+            self.next_photo()
+        elif not self.night:
+            self.gem_wanted.emit()
+        self.gem_timer.start(self.GEM_EVERY_SECONDS * 1000)
+
+    def show_gem(self, gem: Gem) -> None:
+        """Legt de plaat een tijdje neer, zonder geluid of melding."""
+        if not self.isVisible() or self.night:
+            return
+        self.gem = gem
+        self.fade_to(self.render_vinyl_panel(gem))
+        self.gem_timer.start(self.GEM_SECONDS * 1000)
 
     # --- animatie ---------------------------------------------------------
 
@@ -208,6 +241,7 @@ class IdlePage(QWidget):
 
     def showEvent(self, event) -> None:
         self.photo_timer.start()
+        self.gem_timer.start(self.FIRST_GEM_SECONDS * 1000)
         if self.busy:
             self.pulse_timer.start()
         if self.last_photo is None:
@@ -217,10 +251,13 @@ class IdlePage(QWidget):
     def hideEvent(self, event) -> None:
         self.photo_timer.stop()
         self.pulse_timer.stop()
+        self.gem_timer.stop()
+        if self.gem is not None:
+            self.gem = self.panel = self.last_photo = None
         super().hideEvent(event)
 
     def resizeEvent(self, event) -> None:
-        self.base = self.panel = self.old_panel = None
+        self.base = self.panel = self.old_panel = self.gem = None
         self.cards.clear()
         self.last_photo = None
         self.button.setGeometry(self.width() - 40 - 176, self.height() - 80, 176, 52)
@@ -243,8 +280,8 @@ class IdlePage(QWidget):
         painter.end()
         return base
 
-    def render_vinyl_panel(self) -> QPixmap:
-        """Zonder eigen foto's: een grote plaat die half het beeld in steekt."""
+    def render_vinyl_panel(self, gem: Gem | None = None) -> QPixmap:
+        """Een grote plaat die half het beeld in steekt, met een parel als label."""
         diameter = 500
         panel = theme.canvas(self, self.panel_width(), self.height())
         painter = QPainter(panel)
@@ -254,12 +291,31 @@ class IdlePage(QWidget):
         painter.drawPixmap(center - QPointF(half, half),
                            render_disc(self, diameter, theme.ACCENT))
         label = diameter * LABEL_SHARE
+        cover = QPixmap.fromImage(gem.cover) if gem else None
+        painter.save()
         painter.translate(center)
-        painter.rotate(-18)
+        painter.rotate(-8 if gem else -18)
         painter.drawPixmap(QPointF(-label / 2, -label / 2),
-                           render_label(self, label, theme.ACCENT, None))
+                           render_label(self, label, theme.ACCENT, cover))
+        painter.restore()
+        if gem:
+            self.paint_gem_text(painter, gem)
         painter.end()
         return panel
+
+    def paint_gem_text(self, painter: QPainter, gem: Gem) -> None:
+        room = QRectF(96, 328, self.panel_width() - 136, 24)
+        for line, size, weight, color in (
+            ("Deze weer eens draaien?", 15, QFont.Weight.Medium, theme.MUTED),
+            (gem.title, 18, QFont.Weight.Bold, theme.TEXT),
+        ):
+            font, line = theme.fit_text(line, room.width(), (size,), weight)
+            painter.setFont(font)
+            painter.setPen(QColor(color))
+            painter.drawText(
+                room, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, line
+            )
+            room.translate(0, 25)
 
     def render_photo(self, image: QImage) -> QPixmap:
         rect = QRectF(0, 0, self.panel_width(), self.height())

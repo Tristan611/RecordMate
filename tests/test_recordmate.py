@@ -5,8 +5,10 @@ import wave
 from unittest.mock import MagicMock, patch
 
 from audio.listener import CHUNK_SECONDS, AudioError, Chunk
+from discogs.sides import Record, find_on_record, parse_sides
 from Models.recognized_track import RecognizedTrack
 from recordmate import RecordMate
+from spotify.manager import NotPlayable
 from spotify.sync import SpotifySync
 
 LOUD = (1400).to_bytes(2, "little") * 100
@@ -30,13 +32,13 @@ class RecordMateTest(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(patcher.stop)
 
         with patch("recordmate.RecognitionManager"):
-            self.app = RecordMate(MagicMock())
+            self.app = RecordMate(MagicMock(), MagicMock())
         self.display = self.app.display
+        self.app.library.username = ""
         self.app.weather_manager = MagicMock()
         self.app.weather_manager.get_weather.return_value = None
 
         self.spotify = MagicMock()
-        self.spotify.play.return_value = True
         self.app.spotify_sync = SpotifySync(self.spotify)
 
         self.now = 0.0
@@ -183,6 +185,30 @@ class RecordMateTest(unittest.IsolatedAsyncioTestCase):
         await self.play(None, 60)
         self.assertLessEqual(len(self.requested_at), 12)
 
+    async def test_tells_when_to_turn_the_record(self):
+        tracks = [
+            {"position": position, "title": title, "duration": "1:00"}
+            for position, title in (("A1", "A"), ("A2", "B"), ("B1", "C"))
+        ]
+        record = Record(1, "Album", ("Artiest",), parse_sides(tracks))
+        self.app.library.find = lambda track: find_on_record(
+            record, track.title, track.artist
+        )
+        # Shazam hoort elk nummer hier vanaf seconde 30.
+        await self.play(song("A"), 10)
+        await self.play("stil", 2)
+        await self.play(song("B"), 6)
+        await self.app.side_guide.lookup
+        await self.play(song("B"), 20)
+        self.display.show_side_ending.assert_called_once()
+        self.display.show_side_end.assert_not_called()
+
+        await self.play("stil", 5)
+        self.assertEqual(self.display.show_side_end.call_args.args[0].side, "B")
+        # Eerst het omdraaien, want daarna wist het scherm de hoes.
+        names = [call[0] for call in self.display.method_calls]
+        self.assertLess(names.index("show_side_end"), names.index("clear_track"))
+
     async def test_failed_pause_is_repeated(self):
         await self.play(song("A"), 10)
         self.spotify.pause.side_effect = [OSError("geen internet"), True]
@@ -190,7 +216,7 @@ class RecordMateTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.spotify.pause.call_count, 2)
 
     async def test_failed_spotify_start_is_retried(self):
-        self.spotify.play.side_effect = [False, True]
+        self.spotify.play.side_effect = [NotPlayable("geen apparaat"), None]
         await self.play(song("A"), 9)
         self.assertEqual(self.spotify.play.call_count, 2)
 

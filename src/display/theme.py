@@ -106,6 +106,14 @@ def accent_from_cover(image: Image.Image) -> str:
     return QColor.fromRgbF(red, green, blue).name()
 
 
+def blurred_backdrop(image: Image.Image) -> QImage:
+    """Klein vervagen en daarna vergroten kost de Pi bijna niets."""
+    blurred = image.resize((96, 96)).filter(ImageFilter.GaussianBlur(9))
+    return QImage(
+        blurred.tobytes(), 96, 96, 96 * 3, QImage.Format.Format_RGB888
+    ).copy()
+
+
 def read_cover(data: bytes) -> tuple[QPixmap, QImage, str] | None:
     """Hoes, sterk vervaagde achtergrond en accentkleur; None als het geen beeld is."""
     cover = QPixmap()
@@ -115,12 +123,7 @@ def read_cover(data: bytes) -> tuple[QPixmap, QImage, str] | None:
         image = Image.open(io.BytesIO(data)).convert("RGB")
     except (OSError, ValueError):
         return None
-    # Klein vervagen en daarna vergroten kost de Pi bijna niets.
-    blurred = image.resize((96, 96)).filter(ImageFilter.GaussianBlur(9))
-    backdrop = QImage(
-        blurred.tobytes(), 96, 96, 96 * 3, QImage.Format.Format_RGB888
-    ).copy()
-    return cover, backdrop, accent_from_cover(image)
+    return cover, blurred_backdrop(image), accent_from_cover(image)
 
 
 def paint_backdrop(painter: QPainter, rect: QRectF, image: QImage | None) -> None:

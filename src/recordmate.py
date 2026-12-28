@@ -1,9 +1,13 @@
 import asyncio
+import os
 from time import monotonic
 
 from audio.listener import CHUNK_SECONDS, AudioError, AudioListener, Chunk, to_wav
 from core.state import State
 from core.state_manager import StateManager
+from history.recorder import HistoryRecorder
+from discogs.library import DiscogsLibrary
+from discogs.side_guide import Phase, SideGuide
 from recognition.manager import RecognitionManager
 from spotify.sync import SpotifySync
 from core.event_manager import EventManager
@@ -45,8 +49,9 @@ class RecordMate:
     # Pas na meerdere fouten op rij een foutscherm tonen.
     MAX_ERROR_COUNT = 3
 
-    def __init__(self, display):
+    def __init__(self, display, history: HistoryRecorder):
         self.display = display
+        self.history = history
 
         self.events = EventManager()
         self.state = StateManager(self.events)
@@ -54,6 +59,15 @@ class RecordMate:
         self.recognition_manager = RecognitionManager()
         self.audio = AudioListener()
         self.spotify_sync = SpotifySync()
+        self.library = DiscogsLibrary(
+            os.getenv("DISCOGS_USERNAME", "").strip(),
+            os.getenv("DISCOGS_TOKEN", "").strip(),
+        )
+        self.display.follow_library(self.library)
+        self.side_guide = SideGuide(
+            self.library,
+            lambda phase, end: self.events.emit(Events.SIDE_CHANGED, phase, end),
+        )
 
         self.current_track = None
         self.no_match_count = 0
@@ -89,6 +103,11 @@ class RecordMate:
         self.events.subscribe(
             Events.STATE_CHANGED,
             self.on_state_changed,
+        )
+
+        self.events.subscribe(
+            Events.SIDE_CHANGED,
+            self.on_side_changed,
         )
 
     def on_state_changed(self, state: State) -> None:
@@ -127,15 +146,17 @@ class RecordMate:
         print(f"{message} ({self.no_match_count} op rij).")
 
         if self.no_match_count == self.MAX_NO_MATCH_COUNT:
-            self.clear_current_track()
+            self.clear_current_track(monotonic(), silent=False)
 
-    def clear_current_track(self) -> None:
+    def clear_current_track(self, stopped_at: float, silent: bool) -> None:
         self.spotify_sync.follow(None)
 
         if self.current_track is None:
             return
 
+        self.side_guide.stopped(stopped_at, silent)
         self.current_track = None
+        self.history.stopped()
         self.events.emit(Events.TRACK_CLEARED)
         print("Muziek is gestopt. Huidige track is gewist.")
 
@@ -174,6 +195,16 @@ class RecordMate:
             f"[EVENT] Nieuwe track: "
             f"{track.artist} - {track.title}"
         )
+
+    def on_side_changed(self, phase: Phase, end) -> None:
+        match phase:
+            case Phase.PLAYING:
+                self.display.hide_side_end()
+            case Phase.ENDING:
+                self.display.show_side_ending(end)
+            case Phase.ENDED:
+                self.display.show_side_end(end)
+
     def on_weather_changed(self, weather):
         self.display.set_weather(
             f"{round(weather.temperature)}°C",
@@ -200,6 +231,7 @@ class RecordMate:
     def hear(self, chunk: Chunk) -> None:
         """Verwerkt een halve seconde geluid."""
         self.register_recovery()
+        self.side_guide.tick(chunk.ended_at)
 
         if chunk.level < self.AUDIO_THRESHOLD:
             self.hear_silence(chunk)
@@ -241,7 +273,9 @@ class RecordMate:
         # Steeds opnieuw, zodat een mislukte pauze van Spotify wordt herhaald.
         if self.silent_seconds % self.STOP_SECONDS == 0:
             self.cancel_attempts()
-            self.clear_current_track()
+            self.clear_current_track(
+                chunk.ended_at - self.silent_seconds, silent=True
+            )
 
         # Tot de plaat echt gestopt is, blijft een lopende herkenning in beeld.
         if not self.attempts:
@@ -325,6 +359,9 @@ class RecordMate:
             self.events.emit(Events.TRACK_CHANGED, track)
             self.state.set(State.PLAYING)
 
+        self.history.heard(track)
+        self.side_guide.heard(track)
+
         # Zelfde nummer: Spotify wordt alleen bijgestuurd.
         self.spotify_sync.follow(track)
 
@@ -339,6 +376,7 @@ class RecordMate:
     async def run(self):
         self.print_header()
         weather_task = asyncio.create_task(self.update_weather())
+        library_task = asyncio.create_task(self.library.keep_up_to_date())
 
         try:
             while True:
@@ -354,5 +392,7 @@ class RecordMate:
 
         except asyncio.CancelledError:
             weather_task.cancel()
+            library_task.cancel()
             self.cancel_attempts()
             await self.spotify_sync.stop()
+            self.history.close()

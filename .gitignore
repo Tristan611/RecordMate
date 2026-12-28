@@ -11,6 +11,10 @@
 recordings/
 *.wav
 
+# Luistergeschiedenis (staat normaal buiten deze map)
+*.db
+*.db-journal
+
 # Logboeken
 *.log
 

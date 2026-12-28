@@ -9,6 +9,7 @@ import threading
 import wave
 from array import array
 from dataclasses import dataclass
+from pathlib import Path
 from time import monotonic
 
 from core.config import Config
@@ -69,7 +70,9 @@ class AudioListener:
     geen geluid verloren gaat als het scherm even druk is.
     """
 
-    DEFAULT_CARD = "3"
+    CARDS_DIR = Path("/proc/asound")
+    # USB-nummer van de chipfamilie in de UCA202 (Burr-Brown PCM29xx).
+    UCA202_CHIP = "08bb:29"
     # Zo lang mag arecord niets leveren voordat het als vastgelopen geldt.
     TIMEOUT_SECONDS = 5
 
@@ -80,8 +83,8 @@ class AudioListener:
 
     def find_device(self) -> str:
         """
-        Zoekt de geluidskaart op. Het kaartnummer kan veranderen na een
-        herstart of als de USB-kabel los is geweest.
+        Zoekt de UCA202 op. Kaartnummers kunnen wisselen na een herstart, en
+        een microfoon mag nooit voor de platenspeler worden aangezien.
         """
         try:
             listing = subprocess.run(
@@ -91,26 +94,29 @@ class AudioListener:
                 timeout=self.TIMEOUT_SECONDS,
                 env={**os.environ, "LC_ALL": "C"},
             ).stdout
-        except (OSError, subprocess.TimeoutExpired):
-            listing = ""
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise AudioError(f"arecord -l lukt niet: {error}") from error
 
         cards = re.findall(
             r"^card (\d+): (.*), device (\d+):", listing, re.MULTILINE
         )
 
-        def preference(card) -> int:
-            number, name, _ = card
-            if "USB Audio CODEC" in name:  # zo meldt de UCA202 zich
-                return 0
-            if number == self.DEFAULT_CARD:
-                return 1
-            return 2 if "USB" in name else 3
+        for number, name, subdevice in cards:
+            if "USB Audio CODEC" in name or self.has_uca202_chip(number):
+                return f"plughw:{number},{subdevice}"
 
-        if not cards:
-            return f"plughw:{self.DEFAULT_CARD},0"
+        found = ", ".join(name for _, name, _ in cards) or "niets"
+        raise AudioError(
+            f"geluidskaart van de platenspeler niet gevonden (wel: {found}). "
+            "Een andere kaart kiezen kan met AUDIO_DEVICE in .env"
+        )
 
-        number, _, subdevice = min(cards, key=preference)
-        return f"plughw:{number},{subdevice}"
+    def has_uca202_chip(self, number: str) -> bool:
+        try:
+            usb_id = (self.CARDS_DIR / f"card{number}" / "usbid").read_text()
+        except OSError:
+            return False
+        return usb_id.startswith(self.UCA202_CHIP)
 
     def start(self) -> None:
         self.stop()

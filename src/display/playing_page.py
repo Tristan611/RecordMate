@@ -3,7 +3,7 @@
 import time
 
 from PySide6.QtCore import QEasingCurve, QPointF, QRect, QRectF, Qt, QTimer, QVariantAnimation
-from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QWidget
 
 from display import theme
@@ -21,7 +21,7 @@ class PlayingPage(QWidget):
     def __init__(self):
         super().__init__()
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
-        self.title = self.artist = self.album = ""
+        self.title = self.artist = self.album = self.notice = ""
         self.cover: QPixmap | None = None
         self.backdrop: QImage | None = None
         self.accent = theme.ACCENT
@@ -57,6 +57,7 @@ class PlayingPage(QWidget):
     def set_track(self, title: str, artist: str, album: str = "") -> None:
         """Nieuw nummer: de oude hoes gaat direct weg en de plaat schuift uit."""
         self.title, self.artist, self.album = title, artist, album
+        self.notice = ""
         self.cover = self.backdrop = None
         self.accent = theme.ACCENT
         self.rebuild()
@@ -67,8 +68,14 @@ class PlayingPage(QWidget):
         self.cover, self.backdrop, self.accent = cover, backdrop, accent
         self.rebuild()
 
+    def set_notice(self, text: str) -> None:
+        """Rustige melding op de plek van de artiest; leeg haalt hem weg."""
+        if text != self.notice:
+            self.notice = text
+            self.rebuild()
+
     def clear(self) -> None:
-        self.title = self.artist = self.album = ""
+        self.title = self.artist = self.album = self.notice = ""
         self.cover = self.backdrop = None
         self.accent = theme.ACCENT
         self.scene = self.previous = None
@@ -175,6 +182,11 @@ class PlayingPage(QWidget):
         painter.setPen(QColor(theme.TEXT))
         painter.drawText(QRectF(36, 362, room, 52), Qt.AlignmentFlag.AlignCenter, title)
 
+        if self.notice:
+            self.paint_notice(painter)
+            painter.end()
+            return scene
+
         line = self.artist
         if self.album and self.album.casefold() != self.title.casefold():
             line = f"{self.artist}  ·  {self.album}"
@@ -184,6 +196,17 @@ class PlayingPage(QWidget):
         painter.drawText(QRectF(36, 414, room, 32), Qt.AlignmentFlag.AlignCenter, line)
         painter.end()
         return scene
+
+    def paint_notice(self, painter: QPainter) -> None:
+        font = theme.font(20, QFont.Weight.Bold)
+        width = QFontMetricsF(font).horizontalAdvance(self.notice) + 48
+        pill = QRectF((self.width() - width) / 2, 416, width, 40)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(self.accent))
+        painter.drawRoundedRect(pill, 20, 20)
+        painter.setPen(QColor("#1d1510"))
+        painter.setFont(font)
+        painter.drawText(pill, Qt.AlignmentFlag.AlignCenter, self.notice)
 
     @staticmethod
     def paint_empty_sleeve(painter: QPainter, sleeve: QRectF) -> None:

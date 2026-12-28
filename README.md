@@ -7,8 +7,11 @@ RecordMate is een vinylmaatje op een Raspberry Pi. Het luistert mee met de plate
 - Nummers herkennen via Shazam
 - Het herkende nummer starten op Spotify
 - Een draaiende plaat tonen met hoes, titel en artiest
+- Een seintje geven als de plaat om moet, met de kanten uit je Discogs-collectie
 - Klok en actueel weer in rust, via Open-Meteo
+- Bijhouden wat je draait, met een statistiekscherm: veeg op het hoofdscherm naar rechts
 - Een willekeurige plaat uit je Discogs-collectie kiezen met de Record Picker
+- Raad de plaat: een spelletje waarin een hoes uit je collectie langzaam scherp wordt
 
 Wat er nog gaat komen staat in de [roadmap](ROADMAP.md).
 
@@ -38,7 +41,7 @@ Vul in `.env` je eigen gegevens in:
 | --- | --- |
 | `SPOTIFY_CLIENT_ID` en `SPOTIFY_CLIENT_SECRET` | Je app in het [Spotify-dashboard](https://developer.spotify.com/dashboard) |
 | `SPOTIFY_REDIRECT_URI` | Moet precies zo bij je Spotify-app staan |
-| `DISCOGS_USERNAME` en `DISCOGS_TOKEN` | Je [Discogs-account](https://www.discogs.com/settings/developers), voor de Record Picker |
+| `DISCOGS_USERNAME` en `DISCOGS_TOKEN` | Je [Discogs-account](https://www.discogs.com/settings/developers), voor de Record Picker en het seintje om te draaien |
 
 Log daarna één keer in bij Spotify:
 
@@ -74,12 +77,20 @@ pip install -r requirements.txt
 | `src/audio` | Opnemen en geluidsniveau meten |
 | `src/recognition` | Herkenning via Shazam |
 | `src/spotify` | Inloggen, zoeken en afspelen |
+| `src/discogs` | Collectie bewaren, nummers aan een plaat koppelen en het einde van een kant bepalen |
 | `src/display` | Schermen, animaties en Record Picker |
+| `src/history` | Luistergeschiedenis en statistieken |
 | `src/weather` | Weer ophalen |
 | `src/core` | Instellingen, statussen en gebeurtenissen |
 | `scripts` | Losse hulpjes om één onderdeel op de Pi te proberen |
 
-De geluidskaart wordt vanzelf gevonden. Kiest RecordMate de verkeerde, zoek dan het juiste nummer op met `arecord -l` en zet het in `.env`, bijvoorbeeld `AUDIO_DEVICE=plughw:3,0`.
+RecordMate zoekt zelf de UCA202 op, ook als er een microfoon naast hangt. Gebruik je een andere geluidskaart, zoek dan de korte naam op met `arecord -l` (het woord na `card 3:`) en zet die in `.env`, bijvoorbeeld `AUDIO_DEVICE=plughw:CARD=CODEC,DEV=0`. Een naam blijft na een herstart gelijk, een nummer niet altijd.
+
+## Luistergeschiedenis
+
+RecordMate bewaart welke nummers je draait in `~/.local/share/recordmate/geschiedenis.db`, met elke dag een reservekopie ernaast. Dat staat bewust buiten de projectmap: `git pull` raakt het niet en het komt nooit op GitHub. Verhuis je naar een andere SD-kaart, neem die map dan mee.
+
+Een nummer telt mee zodra het twee keer herkend is of twintig seconden in beeld stond. Nummers van dezelfde plaat achter elkaar zijn samen één draaibeurt.
 
 ## Sleutels en versiebeheer
 
