@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from Models.recognized_track import RecognizedTrack
-from spotify.manager import SpotifyManager
+from spotify.manager import NotPlayable, SpotifyManager
 from spotify.player import SpotifyPlayer
 from spotify.search import SpotifySearch
 
@@ -104,7 +104,7 @@ class SpotifyManagerTest(unittest.TestCase):
         )
 
     def test_starts_where_the_record_is(self):
-        self.assertTrue(self.manager.play(self.heard(60)))
+        self.manager.play(self.heard(60))
         self.assertEqual(self.spotify.starts, [70_000])
 
     def test_start_delay_is_corrected_at_once(self):
@@ -197,8 +197,18 @@ class SpotifyManagerTest(unittest.TestCase):
         self.spotify.current_playback = lambda: playback
         self.assertTrue(self.manager.pause())
 
+    def test_says_why_it_cannot_play(self):
+        self.spotify.devices = lambda: {"devices": []}
+        with self.assertRaisesRegex(NotPlayable, "geen apparaat"):
+            self.manager.play(self.heard(60))
+
+        self.spotify.search = lambda **_: {"tracks": {"items": []}}
+        with self.assertRaisesRegex(NotPlayable, "niet gevonden"):
+            self.manager.play(self.heard(60))
+
     def test_does_not_start_past_the_end(self):
-        self.assertFalse(self.manager.play(self.heard(239)))
+        with self.assertRaisesRegex(NotPlayable, "voorbij"):
+            self.manager.play(self.heard(239))
         self.assertEqual(self.spotify.starts, [])
 
 

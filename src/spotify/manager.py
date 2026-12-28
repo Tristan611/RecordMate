@@ -6,6 +6,10 @@ from spotify.player import SpotifyPlayer
 from spotify.search import SpotifySearch
 
 
+class NotPlayable(Exception):
+    """Spotify kan dit nummer nu niet afspelen; de tekst zegt waarom."""
+
+
 class SpotifyManager:
     # Vlak na de start: Spotify heeft even nodig om te beginnen.
     START_CHECK_DELAY_SECONDS = 1.5
@@ -42,7 +46,8 @@ class SpotifyManager:
         if self.logger:
             self.logger.info("Spotify connected.")
 
-    def play(self, recognized_track) -> bool:
+    def play(self, recognized_track) -> None:
+        """Start het nummer waar de plaat is, of geeft NotPlayable."""
         if self.search is None or self.player is None:
             raise RuntimeError(
                 "SpotifyManager is niet gestart. Roep eerst start() aan."
@@ -60,12 +65,15 @@ class SpotifyManager:
             )
 
         if spotify_track is None:
-            return False
+            raise NotPlayable("nummer niet gevonden op Spotify")
 
         devices = self.player.get_devices()
 
         if not devices:
-            return False
+            raise NotPlayable(
+                "geen apparaat gevonden, open Spotify op een telefoon, "
+                "computer of speaker"
+            )
 
         selected_device = next(
             (device for device in devices if device.get("is_active")),
@@ -75,10 +83,9 @@ class SpotifyManager:
         if not self._start(
             spotify_track, recognized_track, selected_device["id"]
         ):
-            return False
+            raise NotPlayable("de plaat is al voorbij het eind van dit nummer")
 
         self._check_start(recognized_track)
-        return True
 
     def correct(self, recognized_track) -> str | None:
         """

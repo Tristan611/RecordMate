@@ -81,7 +81,7 @@ pip install -r requirements.txt
 | `src/core` | Instellingen, statussen en gebeurtenissen |
 | `scripts` | Losse hulpjes om één onderdeel op de Pi te proberen |
 
-De geluidskaart wordt vanzelf gevonden. Kiest RecordMate de verkeerde, zoek dan het juiste nummer op met `arecord -l` en zet het in `.env`, bijvoorbeeld `AUDIO_DEVICE=plughw:3,0`.
+RecordMate zoekt zelf de UCA202 op, ook als er een microfoon naast hangt. Gebruik je een andere geluidskaart, zoek dan de korte naam op met `arecord -l` (het woord na `card 3:`) en zet die in `.env`, bijvoorbeeld `AUDIO_DEVICE=plughw:CARD=CODEC,DEV=0`. Een naam blijft na een herstart gelijk, een nummer niet altijd.
 
 ## Luistergeschiedenis
 
