@@ -8,12 +8,14 @@ from time import monotonic
 from PySide6.QtCore import QEvent, QTimer
 from PySide6.QtWidgets import QApplication, QStackedWidget, QWidget
 
+from discogs.sides import Next, SideEnd
 from display import theme
 from display.cover_loader import CoverLoader, CoverStore
 from display.idle_page import IdlePage
 from display.overlay import Overlay, is_night, read_time
 from display.playing_page import PlayingPage
 from display.record_picker import RecordPicker
+from display.turn_page import TurnPage
 
 PROJECT_DIR = Path(__file__).resolve().parents[2]
 
@@ -27,6 +29,13 @@ class DisplayManager(QWidget):
     """
 
     AWAKE_SECONDS = 30
+    # Zo lang blijft staan dat de plaat om moet, als er niets gebeurt.
+    TURN_SECONDS = 180
+    ENDING = {
+        Next.TURN: "Bijna tijd om te draaien",
+        Next.NEXT_RECORD: "Bijna tijd voor de volgende plaat",
+        Next.FINISHED: "Bijna het einde van de plaat",
+    }
     COVER_DIR = Path.home() / ".cache" / "recordmate" / "hoezen"
     ERRORS = {
         "Something went wrong": "Er ging iets mis, ik probeer het opnieuw",
@@ -61,6 +70,14 @@ class DisplayManager(QWidget):
         self.overlay = Overlay(self)
         self.cover_loader = CoverLoader(CoverStore(self.COVER_DIR), self)
         self.cover_loader.loaded.connect(self.playing_page.set_cover)
+
+        self.turn_page = TurnPage()
+        self.turn_page.dismissed.connect(self.end_turn)
+        self.stack.addWidget(self.turn_page)
+        self.turn_timer = QTimer(self)
+        self.turn_timer.setSingleShot(True)
+        self.turn_timer.setInterval(self.TURN_SECONDS * 1000)
+        self.turn_timer.timeout.connect(self.end_turn)
 
         self.awake_timer = QTimer(self)
         self.awake_timer.setSingleShot(True)
@@ -144,6 +161,11 @@ class DisplayManager(QWidget):
 
     def show_status(self, text: str, busy: bool = False) -> None:
         self.idle_page.set_status(text, busy)
+        # Tijdens het omdraaien hoort de naald ook geluid; laat dan staan wat er moet.
+        if not self.turn_timer.isActive():
+            self.show_track_or_idle()
+
+    def show_track_or_idle(self) -> None:
         self.show_base_page(self.playing_page if self.has_track else self.idle_page)
 
     def show_idle(self) -> None:
@@ -160,13 +182,34 @@ class DisplayManager(QWidget):
 
     def show_error(self, message: str) -> None:
         # Ook tijdens een nummer in beeld, anders merk je een losse kabel niet op.
+        self.turn_timer.stop()
         self.idle_page.set_status(self.ERRORS.get(message, message))
         self.show_base_page(self.idle_page)
 
     def set_weather(self, temperature: str, description: str) -> None:
         self.idle_page.set_weather(temperature, description)
 
+    def show_side_ending(self, end: SideEnd) -> None:
+        self.playing_page.set_notice(self.ENDING[end.next])
+
+    def show_side_end(self, end: SideEnd) -> None:
+        page = self.playing_page
+        self.turn_page.set_end(end, page.cover, page.backdrop, page.accent)
+        self.turn_timer.start()
+        self.show_base_page(self.turn_page)
+
+    def hide_side_end(self) -> None:
+        """De kant gaat toch door, of er speelt iets anders."""
+        self.playing_page.set_notice("")
+        if self.turn_timer.isActive():
+            self.end_turn()
+
+    def end_turn(self) -> None:
+        self.turn_timer.stop()
+        self.show_track_or_idle()
+
     def show_playing(self, track) -> None:
+        self.turn_timer.stop()
         if self.has_track and track is self.cover_loader.track:
             # Zelfde nummer opnieuw gemeld: hoes en animatie laten staan.
             self.show_base_page(self.playing_page)

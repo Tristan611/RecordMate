@@ -7,6 +7,7 @@ RecordMate is een vinylmaatje op een Raspberry Pi. Het luistert mee met de plate
 - Nummers herkennen via Shazam
 - Het herkende nummer starten op Spotify
 - Een draaiende plaat tonen met hoes, titel en artiest
+- Een seintje geven als de plaat om moet, met de kanten uit je Discogs-collectie
 - Klok en actueel weer in rust, via Open-Meteo
 - Een willekeurige plaat uit je Discogs-collectie kiezen met de Record Picker
 
@@ -38,7 +39,7 @@ Vul in `.env` je eigen gegevens in:
 | --- | --- |
 | `SPOTIFY_CLIENT_ID` en `SPOTIFY_CLIENT_SECRET` | Je app in het [Spotify-dashboard](https://developer.spotify.com/dashboard) |
 | `SPOTIFY_REDIRECT_URI` | Moet precies zo bij je Spotify-app staan |
-| `DISCOGS_USERNAME` en `DISCOGS_TOKEN` | Je [Discogs-account](https://www.discogs.com/settings/developers), voor de Record Picker |
+| `DISCOGS_USERNAME` en `DISCOGS_TOKEN` | Je [Discogs-account](https://www.discogs.com/settings/developers), voor de Record Picker en het seintje om te draaien |
 
 Log daarna één keer in bij Spotify:
 
@@ -74,6 +75,7 @@ pip install -r requirements.txt
 | `src/audio` | Opnemen en geluidsniveau meten |
 | `src/recognition` | Herkenning via Shazam |
 | `src/spotify` | Inloggen, zoeken en afspelen |
+| `src/discogs` | Collectie bewaren, nummers aan een plaat koppelen en het einde van een kant bepalen |
 | `src/display` | Schermen, animaties en Record Picker |
 | `src/weather` | Weer ophalen |
 | `src/core` | Instellingen, statussen en gebeurtenissen |

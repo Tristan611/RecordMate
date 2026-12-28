@@ -5,6 +5,7 @@ import wave
 from unittest.mock import MagicMock, patch
 
 from audio.listener import CHUNK_SECONDS, AudioError, Chunk
+from discogs.sides import Record, find_on_record, parse_sides
 from Models.recognized_track import RecognizedTrack
 from recordmate import RecordMate
 from spotify.sync import SpotifySync
@@ -32,6 +33,7 @@ class RecordMateTest(unittest.IsolatedAsyncioTestCase):
         with patch("recordmate.RecognitionManager"):
             self.app = RecordMate(MagicMock())
         self.display = self.app.display
+        self.app.library.username = ""
         self.app.weather_manager = MagicMock()
         self.app.weather_manager.get_weather.return_value = None
 
@@ -182,6 +184,30 @@ class RecordMateTest(unittest.IsolatedAsyncioTestCase):
         self.requested_at.clear()
         await self.play(None, 60)
         self.assertLessEqual(len(self.requested_at), 12)
+
+    async def test_tells_when_to_turn_the_record(self):
+        tracks = [
+            {"position": position, "title": title, "duration": "1:00"}
+            for position, title in (("A1", "A"), ("A2", "B"), ("B1", "C"))
+        ]
+        record = Record(1, "Album", ("Artiest",), parse_sides(tracks))
+        self.app.library.find = lambda track: find_on_record(
+            record, track.title, track.artist
+        )
+        # Shazam hoort elk nummer hier vanaf seconde 30.
+        await self.play(song("A"), 10)
+        await self.play("stil", 2)
+        await self.play(song("B"), 6)
+        await self.app.side_guide.lookup
+        await self.play(song("B"), 20)
+        self.display.show_side_ending.assert_called_once()
+        self.display.show_side_end.assert_not_called()
+
+        await self.play("stil", 5)
+        self.assertEqual(self.display.show_side_end.call_args.args[0].side, "B")
+        # Eerst het omdraaien, want daarna wist het scherm de hoes.
+        names = [call[0] for call in self.display.method_calls]
+        self.assertLess(names.index("show_side_end"), names.index("clear_track"))
 
     async def test_failed_pause_is_repeated(self):
         await self.play(song("A"), 10)
