@@ -25,6 +25,27 @@ omzetten naar JPG. Zonder foto's toont het rustscherm een grote plaat.
 's Nachts wordt het beeld donkerder en toont het rustscherm alleen de klok.
 Aanraken maakt het scherm 30 seconden wakker.
 
+## Vegen tussen schermen
+
+Rust en afspelen vormen samen het hoofdscherm. Links en rechts daarvan staan
+zijpagina's: veeg je met je vinger naar rechts, dan komt de linkerpagina in
+beeld, en andersom. Begint er een plaat, dan blijft een zijpagina staan. Wordt
+hij een minuut niet aangeraakt, dan komt het hoofdscherm vanzelf terug.
+
+Een scherm toevoegen:
+
+1. Maak een klasse die erft van `SidePage` (`src/display/side_page.py`).
+2. Voeg hem in `DisplayManager.__init__` toe met
+   `self.add_side_page(MijnPagina(), LEFT)` of `RIGHT`. De eerste pagina staat
+   het dichtst bij het hoofdscherm, elke volgende een veeg verder.
+
+- `prepare()` wordt aangeroepen vlak voordat de pagina in beeld schuift.
+- `RETURN_SECONDS` bepaalt na hoeveel seconden zonder aanraking het
+  hoofdscherm terugkomt.
+- `self.home_requested.emit()` gaat direct terug.
+- Begint een veeg op een knop, dan laat RecordMate die knop buiten beeld los.
+  Laat een tik daarom pas tellen bij het loslaten, zoals `QPushButton` doet.
+
 ## Testen
 
 ```bash

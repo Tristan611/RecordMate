@@ -6,6 +6,7 @@ from pathlib import Path
 from time import monotonic
 
 from PySide6.QtCore import QEvent, QTimer
+from PySide6.QtGui import QMouseEvent, QPixmap
 from PySide6.QtWidgets import QApplication, QStackedWidget, QWidget
 
 from display import theme
@@ -14,13 +15,19 @@ from display.idle_page import IdlePage
 from display.overlay import Overlay, is_night, read_time
 from display.playing_page import PlayingPage
 from display.record_picker import RecordPicker
+from display.side_page import SidePage
+from display.swipe import SwipeLayer
 
 PROJECT_DIR = Path(__file__).resolve().parents[2]
+LEFT, RIGHT = -1, 1
 
 
 class DisplayManager(QWidget):
     """
     Schermen: rust (klok, weer, foto's), afspelen en "Kies een plaat".
+
+    Rust en afspelen vormen samen het hoofdscherm. Daarnaast staan links en
+    rechts zijpagina's, waar je naartoe veegt.
 
     Alle maten zijn voor 800x480. app.py vergroot dat naar de resolutie van
     het aangesloten scherm.
@@ -55,8 +62,17 @@ class DisplayManager(QWidget):
         self.record_picker = RecordPicker(self.close_record_picker)
         for page in (self.idle_page, self.playing_page, self.record_picker):
             self.stack.addWidget(page)
-        self.return_page: QWidget = self.idle_page
+        self.base_page: QWidget = self.idle_page
+        # Van dichtbij naar ver weg.
+        self.side_pages: dict[int, list[SidePage]] = {LEFT: [], RIGHT: []}
         self.idle_page.pick_requested.connect(self.open_record_picker)
+
+        # Eerst de veeglaag en dan pas dimmen, zodat ook een veeg gedimd is.
+        self.swipe = SwipeLayer(self, self.stack.grab, self.grab_neighbour)
+        self.swipe.finished.connect(self.finish_swipe)
+        self.home_timer = QTimer(self)
+        self.home_timer.setSingleShot(True)
+        self.home_timer.timeout.connect(self.go_home)
 
         self.overlay = Overlay(self)
         self.cover_loader = CoverLoader(CoverStore(self.COVER_DIR), self)
@@ -76,7 +92,9 @@ class DisplayManager(QWidget):
         self.show_idle()
 
     def resizeEvent(self, event) -> None:
+        self.swipe.cancel()
         self.stack.setGeometry(self.rect())
+        self.swipe.setGeometry(self.rect())
         self.overlay.setGeometry(self.rect())
         super().resizeEvent(event)
 
@@ -95,6 +113,8 @@ class DisplayManager(QWidget):
         if night == self.night:
             return
         self.night = night
+        if night:
+            self.swipe.cancel()
         if self.stack.currentWidget() is self.idle_page:
             self.fade_over()
         self.idle_page.set_night(night)
@@ -113,6 +133,12 @@ class DisplayManager(QWidget):
                 return True
             if self.awake_timer.isActive():
                 self.awake_timer.start()
+            if self.home_timer.isActive():
+                self.home_timer.start()
+        # Alleen op het venster kijken, anders telt elke aanraking per knop nog eens mee.
+        if isinstance(event, QMouseEvent) and watched is self.windowHandle():
+            if self.swipe.handle(watched, event, self.position() is not None):
+                return True
         return super().eventFilter(watched, event)
 
     # --- wisselen van scherm ----------------------------------------------
@@ -123,22 +149,72 @@ class DisplayManager(QWidget):
 
     def go_to(self, page: QWidget) -> None:
         if self.stack.currentWidget() is not page:
-            self.fade_over()
+            if self.swipe.isHidden():
+                self.fade_over()
+            self.home_timer.stop()
             self.stack.setCurrentWidget(page)
 
     def show_base_page(self, page: QWidget) -> None:
-        if self.stack.currentWidget() is self.record_picker:
-            self.return_page = page
-        else:
+        """Nieuw hoofdscherm; een zijpagina of de Record Picker blijft in beeld."""
+        self.base_page = page
+        if self.position() == 0:
             self.go_to(page)
 
     def open_record_picker(self) -> None:
-        self.return_page = self.stack.currentWidget()
         self.go_to(self.record_picker)
         self.record_picker.spin()
 
     def close_record_picker(self) -> None:
-        self.go_to(self.return_page)
+        self.go_home()
+
+    def go_home(self) -> None:
+        self.swipe.cancel()
+        self.go_to(self.base_page)
+
+    # --- vegen ------------------------------------------------------------
+
+    def add_side_page(self, page: SidePage, side: int) -> None:
+        """Zet een pagina aan de buitenkant erbij, links (LEFT) of rechts (RIGHT)."""
+        self.stack.addWidget(page)
+        self.side_pages[side].append(page)
+        page.home_requested.connect(self.go_home)
+
+    def position(self) -> int | None:
+        """Plek in de rij: 0 is het hoofdscherm, None hoort niet bij de rij."""
+        current = self.stack.currentWidget()
+        for side, pages in self.side_pages.items():
+            if current in pages:
+                return side * (pages.index(current) + 1)
+        return None if current is self.record_picker else 0
+
+    def page_at(self, position: int) -> QWidget | None:
+        if position == 0:
+            return self.base_page
+        pages = self.side_pages[LEFT if position < 0 else RIGHT]
+        return pages[abs(position) - 1] if abs(position) <= len(pages) else None
+
+    def grab_neighbour(self, step: int) -> QPixmap | None:
+        left = len(self.side_pages[LEFT])
+        self.swipe.dots = (
+            left + 1 + len(self.side_pages[RIGHT]), left + self.position()
+        )
+        page = self.page_at(self.position() + step)
+        if page is None:
+            return None
+        if isinstance(page, SidePage):
+            page.prepare()
+        page.resize(self.stack.size())
+        return page.grab()
+
+    def finish_swipe(self, step: int) -> None:
+        if step == 0:
+            return
+        page = self.page_at(self.position() + step)
+        self.stack.setCurrentWidget(page)
+        if isinstance(page, SidePage):
+            self.home_timer.start(page.RETURN_SECONDS * 1000)
+        else:
+            self.home_timer.stop()
 
     # --- aangeroepen door RecordMate --------------------------------------
 
