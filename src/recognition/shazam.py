@@ -25,11 +25,14 @@ class ShazamRecognizer:
                     if item.get("title") == "Album":
                         album = item.get("text") or ""
 
+        matches = result.get("matches") or [{}]
+
         return RecognizedTrack(
             title=track["title"],
             artist=track["subtitle"],
             album=album,
             cover_url=(track.get("images") or {}).get("coverart") or "",
             isrc=track.get("isrc") or "",
-            genre=(track.get("genres") or {}).get("primary") or ""
+            genre=(track.get("genres") or {}).get("primary") or "",
+            offset_seconds=matches[0].get("offset"),
         )

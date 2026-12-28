@@ -6,9 +6,14 @@ class SpotifySearch:
     def __init__(self, spotify):
         self.spotify = spotify
 
-    def search_track(self, artist, track):
-        query = f"artist:{artist} track:{track}"
+    def search_isrc(self, isrc):
+        """Zoekt exact dezelfde opname, zodat ook de tijden kloppen."""
+        return self._first_track(f"isrc:{isrc}")
 
+    def search_track(self, artist, track):
+        return self._first_track(f"artist:{artist} track:{track}")
+
+    def _first_track(self, query):
         result = self.spotify.search(
             q=query,
             type="track",

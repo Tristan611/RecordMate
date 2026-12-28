@@ -1,11 +1,12 @@
 from audio.recorder import AudioRecorder
+from core.config import Config
 
 
 class AudioManager:
 
     def __init__(self, logger=None):
         self.logger = logger
-        self.recorder = AudioRecorder()
+        self.recorder = AudioRecorder(device=Config().audio_device)
 
     def start(self):
         self.logger.info("Audio Manager started.")

@@ -26,5 +26,5 @@ if __name__ == "__main__":
     asyncio.set_event_loop(loop)
 
     with loop:
-        loop.create_task(main())
+        main_task = loop.create_task(main())
         loop.run_forever()
