@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QApplication, QStackedWidget, QWidget
 
 from display import theme
 from display.cover_loader import CoverLoader, CoverStore
+from display.guess_page import GuessPage
 from display.idle_page import IdlePage
 from display.overlay import Overlay, is_night, read_time
 from display.playing_page import PlayingPage
@@ -65,6 +66,7 @@ class DisplayManager(QWidget):
         self.base_page: QWidget = self.idle_page
         # Van dichtbij naar ver weg.
         self.side_pages: dict[int, list[SidePage]] = {LEFT: [], RIGHT: []}
+        self.add_side_page(GuessPage(), RIGHT)
         self.idle_page.pick_requested.connect(self.open_record_picker)
 
         # Eerst de veeglaag en dan pas dimmen, zodat ook een veeg gedimd is.
