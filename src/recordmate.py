@@ -22,12 +22,16 @@ class RecordMate:
 
     # Eerste poging al na 4 s geluid, daarna met steeds langere fragmenten.
     FIRST_SAMPLE_SECONDS = 4
-    MAX_SAMPLE_SECONDS = 8
+    SAMPLE_SECONDS = 8
+    # Een lastig stuk krijgt na een misser een langer fragment.
+    MAX_SAMPLE_SECONDS = 12
     RETRY_SECONDS = 3
     # Herkend: af en toe opnieuw, voor het volgende nummer en de Spotify-sync.
     RECHECK_SECONDS = 12
-    # Na te veel missers op rij (bijvoorbeeld bij ruis) Shazam ontzien.
+    # Na zoveel missers op rij klopt het getoonde nummer niet meer.
     MAX_NO_MATCH_COUNT = 5
+    # Na nog meer missers (bijvoorbeeld bij ruis) Shazam ontzien.
+    SLOW_AFTER_COUNT = 10
     SLOW_RETRY_SECONDS = 8
 
     # Hapert de verbinding, dan loopt een volgende poging er alvast naast.
@@ -251,7 +255,11 @@ class RecordMate:
         del self.fragment[:-max_chunks]
 
     def start_attempt(self) -> None:
-        sample = list(self.fragment)
+        seconds = (
+            self.MAX_SAMPLE_SECONDS if self.no_match_count
+            else self.SAMPLE_SECONDS
+        )
+        sample = self.fragment[-int(seconds / CHUNK_SECONDS):]
         self.schedule_attempt(self.RETRY_SECONDS)
 
         task = asyncio.create_task(self.recognize(sample))
@@ -294,7 +302,7 @@ class RecordMate:
 
         if track is None:
             self.register_no_match(f"[SHAZAM] Geen match {summary}")
-            if self.no_match_count >= self.MAX_NO_MATCH_COUNT:
+            if self.no_match_count >= self.SLOW_AFTER_COUNT:
                 self.schedule_attempt(self.SLOW_RETRY_SECONDS)
             return
 
@@ -302,7 +310,7 @@ class RecordMate:
 
         self.no_match_count = 0
         track.recorded_at = ended_at - duration
-        self.on_match(track, confident=duration >= self.MAX_SAMPLE_SECONDS)
+        self.on_match(track, confident=duration >= self.SAMPLE_SECONDS)
 
     def on_match(self, track, confident: bool) -> None:
         # Een kort fragment kan een verkeerde versie opleveren: sneller nakijken.

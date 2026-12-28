@@ -1,3 +1,4 @@
+import audioop
 import io
 import math
 import os
@@ -18,6 +19,9 @@ SAMPLE_WIDTH = 2
 CHUNK_SECONDS = 0.5
 CHUNK_BYTES = int(RATE * CHUNK_SECONDS) * CHANNELS * SAMPLE_WIDTH
 
+TARGET_LEVEL = 2000
+MAX_GAIN = 32
+
 
 class AudioError(Exception):
     """Opnemen lukt niet, bijvoorbeeld omdat de geluidskaart weg is."""
@@ -37,13 +41,25 @@ class Chunk:
         return math.sqrt(sum(s * s for s in samples) / len(samples))
 
 
+def amplify(data: bytes) -> bytes:
+    """
+    Versterkt zacht geluid. Shazam negeert heel zwakke tonen, waardoor er van
+    een zacht begin te weinig overblijft om te herkennen.
+    """
+    level = audioop.rms(data, SAMPLE_WIDTH)
+    if level == 0 or level >= TARGET_LEVEL:
+        return data
+    return audioop.mul(data, SAMPLE_WIDTH, min(TARGET_LEVEL / level, MAX_GAIN))
+
+
 def to_wav(chunks: list[Chunk]) -> bytes:
+    data = amplify(b"".join(chunk.data for chunk in chunks))
     buffer = io.BytesIO()
     with wave.open(buffer, "wb") as wav_file:
         wav_file.setnchannels(CHANNELS)
         wav_file.setsampwidth(SAMPLE_WIDTH)
         wav_file.setframerate(RATE)
-        wav_file.writeframes(b"".join(chunk.data for chunk in chunks))
+        wav_file.writeframes(data)
     return buffer.getvalue()
 
 
