@@ -3,6 +3,7 @@ from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
+from discogs.sides import Next, Record, SideEnd
 from display.manager import LEFT, RIGHT
 from display.side_page import SidePage
 from tests.test_display import display, track  # noqa: F401
@@ -109,3 +110,15 @@ def test_snel_achter_elkaar_vegen(pages):
     drag(window, (600, 200), (500, 200), (200, 200))
     assert window.stack.currentWidget() is right
     QApplication.processEvents()
+
+
+def test_vegen_vanaf_draai_de_plaat_houdt_het_seintje_staan(pages):
+    window, left, _ = pages
+    window.show_side_end(SideEnd(Next.TURN, Record(1, "Album", ("Artiest",)), "B"))
+    assert window.stack.currentWidget() is window.turn_page
+    drag(window, (200, 200), (260, 200), (500, 200))
+    assert window.stack.currentWidget() is left
+    window.go_home()
+    assert window.stack.currentWidget() is window.turn_page
+    QTest.mouseClick(window.windowHandle(), Qt.MouseButton.LeftButton, pos=QPoint(400, 200))
+    assert window.stack.currentWidget() is window.idle_page

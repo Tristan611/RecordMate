@@ -246,6 +246,9 @@ class DisplayManager(QWidget):
 
     # --- aangeroepen door RecordMate --------------------------------------
 
+    def follow_library(self, library) -> None:
+        self.gem_finder.all_records = library.all_records
+
     def follow_history(self, history) -> None:
         history.follow(self.stats_page.plays_changed.emit)
 

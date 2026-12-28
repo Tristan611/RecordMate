@@ -65,6 +65,14 @@ Een scherm toevoegen:
 - Begint een veeg op een knop, dan laat RecordMate die knop buiten beeld los.
   Laat een tik daarom pas tellen bij het loslaten, zoals `QPushButton` doet.
 
+## Vergeten parels
+
+Ligt er niets op, dan verschijnt op het rustscherm elke tien minuten twee
+minuten lang een plaat in het midden van de vinylplaat. Dat is er een die je
+eerder vaker draaide en nu minstens 45 dagen niet. Is die er nog niet, dan komt
+er een uit je Discogs-collectie die je de laatste tijd niet hebt gedraaid. De
+tijden staan bovenin `IdlePage`.
+
 ## Raad de plaat
 
 Veeg vanaf het hoofdscherm met je vinger naar links. Een hoes uit je
@@ -87,7 +95,7 @@ vorige keuze doet niet meteen weer mee.
 - Ongeveer één op de twaalf keer wint een gouden plaat. Die draait zich om en
   krijgt een feestelijker slot. Een gouden plaat is geen aparte plaat uit je kast.
 - Het geluid wordt door RecordMate zelf berekend (`src/display/picker_sound.py`).
-- Hoezen blijven bewaard in `~/.cache/recordmate/discogs`, hoogstens 80 MB.
+- Hoezen blijven bewaard in `~/.cache/recordmate/discogs/hoezen`, hoogstens 80 MB.
 
 Aanpassen kan bovenin `RecordPicker` (`GOLD_CHANCE`) en `SpinPath` (`DURATION`).
 

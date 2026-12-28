@@ -86,7 +86,7 @@ class RecordPicker(QWidget):
     SLEEVE = 250
     DISC = 244
     SLEEVE_TOP = 78
-    COVER_DIR = Path.home() / ".cache" / "recordmate" / "discogs"
+    COVER_DIR = Path.home() / ".cache" / "recordmate" / "discogs" / "hoezen"
 
     def __init__(self, back_to_menu):
         super().__init__()

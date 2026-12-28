@@ -99,7 +99,9 @@ class TurnPage(QWidget):
         event.accept()
 
     def mouseReleaseEvent(self, event) -> None:
-        self.dismissed.emit()
+        # Een veeg laat buiten beeld los en is geen tik.
+        if self.rect().contains(event.position().toPoint()):
+            self.dismissed.emit()
 
     def resizeEvent(self, event) -> None:
         self.scene = None

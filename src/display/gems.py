@@ -1,6 +1,5 @@
 """Zoekt een vergeten parel: een plaat die al een tijd niet gedraaid is."""
 
-import os
 import random
 from collections import deque
 from dataclasses import dataclass
@@ -11,7 +10,7 @@ import requests
 from PySide6.QtCore import QObject, QThreadPool, Signal
 from PySide6.QtGui import QImage
 
-from display.record_picker import Record, load_collection
+from discogs.sides import Record
 from history.stats import FORGOTTEN_AFTER, Album, album_key, count_albums, forgotten
 
 
@@ -56,8 +55,8 @@ class GemFinder(QObject):
         self.covers = covers
         self.current_time = current_time
         self.plays = []
-        self.records: list[Record] = []
-        self.records_from = None
+        # Geeft de bewaarde Discogs-collectie; DisplayManager vult dit in.
+        self.all_records = list
         self.shown: deque = deque(maxlen=self.REMEMBER)
         self.busy = False
 
@@ -82,7 +81,7 @@ class GemFinder(QObject):
 
     def find(self) -> Gem | None:
         now = self.current_time()
-        choice = pick(self.plays, self.collection(now), now, self.shown)
+        choice = pick(self.plays, self.all_records(), now, self.shown)
         if choice is None:
             # Kleine collectie: na een ronde mag alles weer.
             self.shown.clear()
@@ -93,18 +92,6 @@ class GemFinder(QObject):
             return None
         return Gem(choice.title, choice.artist, cover)
 
-    def collection(self, now: datetime) -> list[Record]:
-        username = os.getenv("DISCOGS_USERNAME", "").strip()
-        if username and self.records_from != now.date():
-            try:
-                self.records = load_collection(
-                    username, os.getenv("DISCOGS_TOKEN", "").strip()
-                )
-                self.records_from = now.date()
-            except (requests.RequestException, KeyError, TypeError, ValueError) as error:
-                print(f"[DISPLAY] Collectie niet opgehaald ({type(error).__name__}).")
-        return self.records
-
     def cover_data(self, choice: Album | Record) -> bytes:
         if isinstance(choice, Album):
             for artist, album in reversed(choice.names):
@@ -112,7 +99,7 @@ class GemFinder(QObject):
                 if data:
                     return data
             return b""
-        url = choice.large_cover_url
+        url = choice.cover_url
         if not url.startswith("https://"):
             return b""
         response = requests.get(

@@ -4,9 +4,9 @@ from types import SimpleNamespace
 from PySide6.QtGui import QImage
 from PySide6.QtTest import QTest
 
+from discogs.sides import Record
 from display.gems import Gem, pick
 from display.manager import LEFT
-from display.record_picker import Record
 from history.recorder import HistoryRecorder
 from history.store import HistoryStore, Play
 from tests.test_display import display, picture  # noqa: F401
@@ -64,7 +64,7 @@ def test_hoes_die_later_komt_verschijnt_bij_de_volgende_veeg(display):  # noqa: 
 
 
 def test_parel_is_een_oude_favoriet_of_anders_ongedraaid():
-    records = [Record("Album", "Artiest"), Record("Stoffig", "Ander")]
+    records = [Record(1, "Album", ("Artiest",)), Record(2, "Stoffig", ("Ander",))]
     assert pick([played(NOW)], records, NOW).title == "Stoffig"
     old = [played(datetime(2026, 3, 1), "Favoriet"), played(datetime(2026, 4, 1), "Favoriet")]
     assert pick([*old, played(NOW)], records, NOW).title == "Favoriet"
