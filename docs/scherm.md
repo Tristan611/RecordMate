@@ -25,6 +25,20 @@ omzetten naar JPG. Zonder foto's toont het rustscherm een grote plaat.
 's Nachts wordt het beeld donkerder en toont het rustscherm alleen de klok.
 Aanraken maakt het scherm 30 seconden wakker.
 
+## Kies een plaat
+
+De knop op het rustscherm laat platen uit je Discogs-collectie voorbijrollen
+tot de streep op één plaat stopt. Elke plaat heeft evenveel kans, alleen de
+vorige keuze doet niet meteen weer mee.
+
+- De kleur onder een hoes hoort bij het genre op Discogs.
+- Ongeveer één op de twaalf keer wint een gouden plaat. Die draait zich om en
+  krijgt een feestelijker slot. Een gouden plaat is geen aparte plaat uit je kast.
+- Het geluid wordt door RecordMate zelf berekend (`src/display/picker_sound.py`).
+- Hoezen blijven bewaard in `~/.cache/recordmate/discogs`, hoogstens 80 MB.
+
+Aanpassen kan bovenin `RecordPicker` (`GOLD_CHANCE`) en `SpinPath` (`DURATION`).
+
 ## Testen
 
 ```bash
