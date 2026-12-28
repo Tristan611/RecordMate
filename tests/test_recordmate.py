@@ -1,12 +1,15 @@
 import asyncio
 import unittest
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from audio.recorder import AudioError
+from audio.listener import CHUNK_SECONDS, AudioError, Chunk
 from Models.recognized_track import RecognizedTrack
 from recordmate import RecordMate
 from spotify.sync import SpotifySync
+
+LOUD = (1400).to_bytes(2, "little") * 100
+INTRO = (120).to_bytes(2, "little") * 100
+QUIET = (6).to_bytes(2, "little") * 100
 
 
 def song(title, isrc=""):
@@ -17,6 +20,8 @@ def song(title, isrc=""):
 
 
 class RecordMateTest(unittest.IsolatedAsyncioTestCase):
+    """Speelt halve seconden geluid af op een nagemaakte klok."""
+
     def setUp(self):
         patcher = patch("builtins.print")
         patcher.start()
@@ -24,9 +29,7 @@ class RecordMateTest(unittest.IsolatedAsyncioTestCase):
 
         with patch("recordmate.RecognitionManager"):
             self.app = RecordMate(MagicMock())
-
-        self.app.SCAN_INTERVAL_SECONDS = 0
-        self.app.SILENCE_INTERVAL_SECONDS = 0
+        self.display = self.app.display
         self.app.weather_manager = MagicMock()
         self.app.weather_manager.get_weather.return_value = None
 
@@ -34,104 +37,176 @@ class RecordMateTest(unittest.IsolatedAsyncioTestCase):
         self.spotify.play.return_value = True
         self.app.spotify_sync = SpotifySync(self.spotify)
 
-        self.app.audio_manager = MagicMock()
-        self.app.audio_manager.record_sample.return_value = Path("x.wav")
+        self.now = 0.0
+        self.answers = []      # (tijdstip, future, antwoord)
+        self.requested_at = []
+        self.delay = 1.0
+        self.playing = None    # wat Shazam zou herkennen
+        self.app.recognition_manager.recognize = self.fake_shazam
 
-    async def play_through(self, steps):
-        """
-        Elke stap is één ronde: een nummer, None (geen match), "stil" of
-        een fout bij het opnemen. Daarna stopt de app.
-        """
-        steps = iter(steps)
+    async def fake_shazam(self, _wav):
+        self.requested_at.append(self.now)
+        future = asyncio.get_running_loop().create_future()
+        self.answers.append((self.now + self.delay, future, self.playing))
+        return await future
+
+    async def settle(self):
+        for _ in range(5):
+            await asyncio.sleep(0)
+        if self.app.spotify_sync.task:
+            await self.app.spotify_sync.task
+
+    async def play(self, playing, seconds, sound=LOUD):
+        """Laat `seconds` geluid horen; playing "stil" is stilte."""
+        self.playing = None if playing == "stil" else playing
+        data = QUIET if playing == "stil" else sound
+
+        for _ in range(int(seconds / CHUNK_SECONDS)):
+            self.now += CHUNK_SECONDS
+            for answer in [a for a in self.answers if a[0] <= self.now]:
+                self.answers.remove(answer)
+                _, future, result = answer
+                if future.done():
+                    continue
+                if isinstance(result, Exception):
+                    future.set_exception(result)
+                else:
+                    future.set_result(result)
+            await self.settle()
+            self.app.hear(Chunk(data, self.now))
+            await self.settle()
+
+    async def test_recognizes_within_six_seconds(self):
+        await self.play(song("A"), 5.5)
+        self.display.show_playing.assert_called_once()
+
+    async def test_position_counts_from_start_of_sample(self):
+        await self.play("stil", 10)
+        await self.play(song("A"), 6)
+        track = self.spotify.play.call_args.args[0]
+        self.assertEqual(track.recorded_at, 10.0)
+
+    async def test_soft_intro_counts_as_music(self):
+        await self.play("stil", 3)
+        await self.play(song("A"), 5.5, INTRO)
+        self.display.show_playing.assert_called_once()
+
+    async def test_keeps_trying_while_connection_hangs(self):
+        self.delay = 1000
+        await self.play(song("A"), 19)
+        self.delay = 1
+        await self.play(song("A"), 4.5)
+        self.display.show_playing.assert_called_once()
+
+    async def test_slow_server_does_not_block_next_attempts(self):
+        self.delay = 16
+        await self.play(song("A"), 11)
+        self.assertEqual(self.requested_at, [4, 7, 10])
+        self.delay = 1
+        await self.play(song("A"), 9.5)
+        self.display.show_playing.assert_called_once()
+
+    async def test_failed_request_is_followed_by_new_attempt(self):
+        await self.play(OSError("geen internet"), 5)
+        await self.play(song("A"), 4)
+        self.display.show_playing.assert_called_once()
+
+    async def test_stops_after_five_seconds_of_silence(self):
+        await self.play(song("A"), 10)
+        await self.play("stil", 4.5)
+        self.display.clear_track.assert_not_called()
+        await self.play("stil", 0.5)
+        self.display.clear_track.assert_called_once()
+        self.spotify.pause.assert_called_once()
+
+    async def test_gap_between_songs_is_not_a_stop(self):
+        await self.play(song("A"), 30)
+        await self.play("stil", 4)
+        await self.play(song("B"), 5.5)
+        self.display.clear_track.assert_not_called()
+        self.spotify.pause.assert_not_called()
+        self.assertEqual(self.app.current_track.title, "B")
+
+    async def test_late_answer_does_not_show_song_after_stop(self):
+        self.delay = 12
+        await self.play(song("A"), 5)
+        await self.play("stil", 20)
+        self.display.show_playing.assert_not_called()
+
+    async def test_older_answer_does_not_replace_newer_one(self):
+        self.delay = 20
+        await self.play(song("A"), 5)
+        await self.play("stil", 2)
+        self.delay = 1
+        await self.play(song("B"), 25)
+        self.assertEqual(self.app.current_track.title, "B")
+        self.display.show_playing.assert_called_once()
+
+    async def test_song_change_without_gap_is_found(self):
+        await self.play(song("A"), 30)
+        await self.play(song("B"), 14)
+        self.assertEqual(self.app.current_track.title, "B")
+
+    async def test_same_song_is_corrected_not_restarted(self):
+        await self.play(song("A", "1"), 40)
+        self.spotify.play.assert_called_once()
+        self.spotify.correct.assert_called()
+        self.display.show_playing.assert_called_once()
+
+    async def test_other_release_of_same_song_changes_nothing(self):
+        await self.play(song("A", "1"), 6)
+        await self.play(song("A", "2"), 20)
+        self.spotify.play.assert_called_once()
+        self.spotify.correct.assert_not_called()
+        self.display.show_playing.assert_called_once()
+
+    async def test_noise_clears_song_and_spares_shazam(self):
+        await self.play(song("A"), 30)
+        await self.play(None, 35)
+        self.display.clear_track.assert_called_once()
+
+        self.requested_at.clear()
+        await self.play(None, 60)
+        self.assertLessEqual(len(self.requested_at), 8)
+
+    async def test_failed_pause_is_repeated(self):
+        await self.play(song("A"), 10)
+        self.spotify.pause.side_effect = [OSError("geen internet"), True]
+        await self.play("stil", 10)
+        self.assertEqual(self.spotify.pause.call_count, 2)
+
+    async def test_failed_spotify_start_is_retried(self):
+        self.spotify.play.side_effect = [False, True]
+        await self.play(song("A"), 9)
+        self.assertEqual(self.spotify.play.call_count, 2)
+
+    async def test_keeps_listening_after_errors(self):
+        self.app.RESTART_SECONDS = 0
+        self.app.current_track = song("A")
         finished = asyncio.Event()
         loop = asyncio.get_running_loop()
-        current = None
+        steps = iter([AudioError("weg")] * 4 + [Chunk(QUIET, 0.0)])
 
-        def has_audio(*_):
-            nonlocal current
-            current = next(steps, "klaar")
-            if current == "klaar":
+        def read():
+            step = next(steps, None)
+            if step is None:
                 loop.call_soon_threadsafe(finished.set)
                 raise AudioError("einde van de test")
-            if isinstance(current, Exception):
-                raise current
-            return current != "stil"
+            if isinstance(step, Exception):
+                raise step
+            return step
 
-        async def recognize(_):
-            return current
-
-        self.app.audio_manager.has_audio_signal.side_effect = has_audio
-        self.app.recognition_manager.recognize = recognize
-
-        # Laat Spotify elke ronde bijkomen, zodat de volgorde vastligt.
-        run_pipeline = self.app.run_pipeline
-
-        async def run_and_settle():
-            try:
-                await run_pipeline()
-            finally:
-                if self.app.spotify_sync.task:
-                    await self.app.spotify_sync.task
-
-        self.app.run_pipeline = run_and_settle
-
+        self.app.audio = MagicMock()
+        self.app.audio.read = read
         task = asyncio.create_task(self.app.run())
         await asyncio.wait_for(finished.wait(), 5)
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
 
-    async def test_keeps_listening_after_recording_error(self):
-        await self.play_through([AudioError("weg"), song("A")])
-        self.app.display.show_playing.assert_called_once()
-        self.app.display.show_error.assert_not_called()
-
-    async def test_error_screen_disappears_after_recovery(self):
-        await self.play_through(
-            [song("A"), *[AudioError("weg")] * 5, song("A")]
-        )
-        self.app.display.show_error.assert_called_once_with(
+        self.display.show_error.assert_called_once_with(
             "No sound input. Check the USB cable."
         )
-        self.assertEqual(self.app.display.show_playing.call_count, 2)
-        self.spotify.play.assert_called_once()
-
-    async def test_spotify_pauses_after_silence(self):
-        await self.play_through([song("A"), *["stil"] * 4])
-        self.spotify.pause.assert_called_once()
-        self.app.display.clear_track.assert_called_once()
-
-    async def test_short_gap_does_not_pause(self):
-        await self.play_through(
-            [song("A"), "stil", "stil", "stil", song("B"), "stil"]
-        )
-        self.spotify.pause.assert_not_called()
-        self.assertEqual(self.spotify.play.call_count, 2)
-
-    async def test_failed_pause_is_repeated(self):
-        self.spotify.pause.side_effect = [OSError("geen internet"), True]
-        await self.play_through([song("A"), *["stil"] * 5])
-        self.assertEqual(self.spotify.pause.call_count, 2)
-
-    async def test_same_song_is_corrected_not_restarted(self):
-        await self.play_through([song("A", "1"), song("A", "1")])
-        self.spotify.play.assert_called_once()
-        self.spotify.correct.assert_called_once()
-
-    async def test_other_release_of_same_song_changes_nothing(self):
-        await self.play_through([song("A", "1"), song("A", "2")])
-        self.spotify.play.assert_called_once()
-        self.spotify.correct.assert_not_called()
-        self.app.display.show_playing.assert_called_once()
-
-    async def test_failed_start_is_retried(self):
-        self.spotify.play.side_effect = [False, True]
-        await self.play_through([song("A"), song("A")])
-        self.assertEqual(self.spotify.play.call_count, 2)
-
-    async def test_recording_start_time_is_passed_on(self):
-        await self.play_through([song("A")])
-        track = self.spotify.play.call_args.args[0]
-        self.assertIsNotNone(track.recorded_at)
+        self.display.show_playing.assert_called_once()
 
 
 if __name__ == "__main__":

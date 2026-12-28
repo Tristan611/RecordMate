@@ -6,6 +6,5 @@ class RecognitionManager:
     def __init__(self):
         self.recognizer = ShazamRecognizer()
 
-    async def recognize(self, audio_file):
-
-        return await self.recognizer.recognize(str(audio_file))
+    async def recognize(self, audio: str | bytes):
+        return await self.recognizer.recognize(audio)

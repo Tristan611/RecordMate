@@ -1,8 +1,7 @@
 import asyncio
 from time import monotonic
 
-from audio.manager import AudioManager
-from audio.recorder import AudioError
+from audio.listener import CHUNK_SECONDS, AudioError, AudioListener, Chunk, to_wav
 from core.state import State
 from core.state_manager import StateManager
 from recognition.manager import RecognitionManager
@@ -12,16 +11,32 @@ from core.events import Events
 from weather.manager import WeatherManager
 
 class RecordMate:
-    SCAN_INTERVAL_SECONDS = 5
-    AUDIO_THRESHOLD = 300.0
-    LEVEL_CHECK_DURATION = 1
-    RECOGNITION_SAMPLE_SECONDS = 8
+    # Gemeten op de Pi: 1 tot 6 in stilte, een zacht intro begint rond 120.
+    AUDIO_THRESHOLD = 40.0
+
+    # Vanaf hier geldt stilte als pauze tussen twee nummers. Het geluid erna
+    # telt als een nieuw nummer en wordt meteen herkend.
+    GAP_SECONDS = 1
+    # Vanaf hier geldt de plaat als gestopt.
+    STOP_SECONDS = 5
+
+    # Eerste poging al na 4 s geluid, daarna met steeds langere fragmenten.
+    FIRST_SAMPLE_SECONDS = 4
+    MAX_SAMPLE_SECONDS = 8
+    RETRY_SECONDS = 3
+    # Herkend: af en toe opnieuw, voor het volgende nummer en de Spotify-sync.
+    RECHECK_SECONDS = 12
+    # Na te veel missers op rij (bijvoorbeeld bij ruis) Shazam ontzien.
+    MAX_NO_MATCH_COUNT = 5
+    SLOW_RETRY_SECONDS = 8
+
+    # Hapert de verbinding, dan loopt een volgende poging er alvast naast.
+    # Genoeg om elke 3 s te blijven proberen tot de oudste verloopt.
+    MAX_ATTEMPTS_AT_ONCE = 7
     RECOGNITION_TIMEOUT_SECONDS = 20
 
-    # Na stilte sneller opnieuw meten, zodat Spotify snel mee stopt.
-    SILENCE_INTERVAL_SECONDS = 1
-    MAX_SILENCE_COUNT = 4
-    MAX_NO_MATCH_COUNT = 3
+    WEATHER_INTERVAL_SECONDS = 60
+    RESTART_SECONDS = 3
 
     # Pas na meerdere fouten op rij een foutscherm tonen.
     MAX_ERROR_COUNT = 3
@@ -33,13 +48,23 @@ class RecordMate:
         self.state = StateManager(self.events)
         self.weather_manager = WeatherManager()
         self.recognition_manager = RecognitionManager()
-        self.audio_manager = AudioManager()
+        self.audio = AudioListener()
         self.spotify_sync = SpotifySync()
 
         self.current_track = None
-        self.silence_count = 0
         self.no_match_count = 0
         self.error_count = 0
+
+        # Het geluid sinds de laatste pauze.
+        self.fragment: list[Chunk] = []
+        self.heard_seconds = 0.0
+        self.silent_seconds = 0.0
+        self.next_attempt_at = self.FIRST_SAMPLE_SECONDS
+
+        self.attempts: set[asyncio.Task] = set()
+        # Antwoorden over ouder geluid dan dit zijn achterhaald.
+        self.newest_result_at = float("-inf")
+
         self.error_message = "Something went wrong"
 
         self.events.subscribe(
@@ -93,29 +118,14 @@ class RecordMate:
         print("                 RecordMate")
         print("=" * 45)
 
-    def register_silence(self) -> None:
-        self.silence_count += 1
-        print(
-            f"Geen muziek gedetecteerd "
-            f"({self.silence_count}/{self.MAX_SILENCE_COUNT})."
-        )
-
-        # Ook zonder huidig nummer: een mislukte pauze wordt zo herhaald.
-        if self.current_track is None or (
-            self.silence_count >= self.MAX_SILENCE_COUNT
-        ):
-            self.clear_current_track()
-
     def register_no_match(self, message: str) -> None:
         self.no_match_count += 1
-        print(f"{message} ({self.no_match_count}/{self.MAX_NO_MATCH_COUNT}).")
+        print(f"{message} ({self.no_match_count} op rij).")
 
-        if self.no_match_count >= self.MAX_NO_MATCH_COUNT:
+        if self.no_match_count == self.MAX_NO_MATCH_COUNT:
             self.clear_current_track()
 
     def clear_current_track(self) -> None:
-        self.silence_count = 0
-        self.no_match_count = 0
         self.spotify_sync.follow(None)
 
         if self.current_track is None:
@@ -142,10 +152,14 @@ class RecordMate:
 
     def register_recovery(self) -> None:
         """Opnemen werkt weer; haal een eventueel foutscherm weg."""
-        had_error_screen = self.state.current is State.ERROR
+        self.error_count = 0
+
+        if self.state.current is not State.ERROR:
+            return
+
         self.state.set(State.IDLE)
 
-        if had_error_screen and self.current_track is not None:
+        if self.current_track is not None:
             self.display.show_playing(self.current_track)
 
     def on_track_changed(self, track) -> None:
@@ -166,126 +180,171 @@ class RecordMate:
         self.display.clear_track()
         print("[EVENT] Geen actieve track meer.")
 
-    async def run_pipeline(self):
-        #
-        # IDLE / AUDIO DETECTION
-        #
-        weather = await asyncio.to_thread(
-            self.weather_manager.get_weather
-        )
+    async def update_weather(self) -> None:
+        while True:
+            try:
+                weather = await asyncio.to_thread(
+                    self.weather_manager.get_weather
+                )
+                if weather:
+                    self.events.emit(Events.WEATHER_CHANGED, weather)
+            except Exception as error:
+                print(f"[WEATHER] Fout ({type(error).__name__})")
 
-        if weather:
-            self.events.emit(
-                Events.WEATHER_CHANGED,
-                weather,
-            )
+            await asyncio.sleep(self.WEATHER_INTERVAL_SECONDS)
 
-        print("\nControleren op audiosignaal...")
-
-        has_audio = await asyncio.to_thread(
-            self.audio_manager.has_audio_signal,
-            self.AUDIO_THRESHOLD,
-            self.LEVEL_CHECK_DURATION,
-        )
-
+    def hear(self, chunk: Chunk) -> None:
+        """Verwerkt een halve seconde geluid."""
         self.register_recovery()
 
-        if not has_audio:
-            self.register_silence()
+        if chunk.level < self.AUDIO_THRESHOLD:
+            self.hear_silence(chunk)
             return
 
-        self.silence_count = 0
+        self.silent_seconds = 0.0
+        self.extend_fragment(chunk)
 
-        #
-        # LISTENING
-        #
-        self.state.set(State.LISTENING)
+        if self.current_track is not None:
+            self.state.set(State.PLAYING)
+        elif self.attempts:
+            self.state.set(State.RECOGNIZING)
+        else:
+            self.state.set(State.LISTENING)
 
-        print("\n[1/4] Audio opnemen...")
-        print("      Live-opname wordt gestart...")
+        if (
+            self.heard_seconds >= self.next_attempt_at
+            and len(self.attempts) < self.MAX_ATTEMPTS_AT_ONCE
+        ):
+            self.start_attempt()
 
-        audio_file = await asyncio.to_thread(
-            self.audio_manager.record_sample,
-            duration=self.RECOGNITION_SAMPLE_SECONDS,
-        )
+    def hear_silence(self, chunk: Chunk) -> None:
+        self.silent_seconds += CHUNK_SECONDS
 
-        # Terugrekenen vanaf het eind: arecord heeft zelf ook opstarttijd.
-        recorded_at = monotonic() - self.RECOGNITION_SAMPLE_SECONDS
+        if self.silent_seconds < self.GAP_SECONDS:
+            # Een korte rust hoort gewoon bij het nummer.
+            if self.fragment:
+                self.extend_fragment(chunk)
+            return
 
-        print(f"OK: Audio opgenomen: {audio_file}")
+        if self.silent_seconds == self.GAP_SECONDS:
+            print(f"[AUDIO] Stilte (niveau {chunk.level:.0f})")
 
-        #
-        # RECOGNIZING
-        #
-        self.state.set(State.RECOGNIZING)
+        self.fragment = []
+        self.heard_seconds = 0.0
+        self.next_attempt_at = self.FIRST_SAMPLE_SECONDS
+        self.no_match_count = 0
 
-        print("\n[2/4] Nummer herkennen...")
+        # Steeds opnieuw, zodat een mislukte pauze van Spotify wordt herhaald.
+        if self.silent_seconds % self.STOP_SECONDS == 0:
+            self.cancel_attempts()
+            self.clear_current_track()
+
+        # Tot de plaat echt gestopt is, blijft een lopende herkenning in beeld.
+        if not self.attempts:
+            self.state.set(State.IDLE)
+
+    def extend_fragment(self, chunk: Chunk) -> None:
+        self.fragment.append(chunk)
+        self.heard_seconds += CHUNK_SECONDS
+
+        max_chunks = int(self.MAX_SAMPLE_SECONDS / CHUNK_SECONDS)
+        del self.fragment[:-max_chunks]
+
+    def start_attempt(self) -> None:
+        sample = list(self.fragment)
+        self.schedule_attempt(self.RETRY_SECONDS)
+
+        task = asyncio.create_task(self.recognize(sample))
+        self.attempts.add(task)
+        task.add_done_callback(self.attempts.discard)
+
+    def schedule_attempt(self, seconds: float) -> None:
+        self.next_attempt_at = self.heard_seconds + seconds
+
+    def cancel_attempts(self) -> None:
+        for task in self.attempts:
+            task.cancel()
+
+    async def recognize(self, sample: list[Chunk]) -> None:
+        duration = len(sample) * CHUNK_SECONDS
+        ended_at = sample[-1].ended_at
         started_at = monotonic()
 
         try:
-            recognized_track = await asyncio.wait_for(
-                self.recognition_manager.recognize(audio_file),
+            track = await asyncio.wait_for(
+                self.recognition_manager.recognize(to_wav(sample)),
                 timeout=self.RECOGNITION_TIMEOUT_SECONDS,
             )
-        except TimeoutError:
-            print(f"[SHAZAM] Time-out na {monotonic() - started_at:.1f} s")
-            self.state.set(State.IDLE)
-            return
         except Exception as error:
             print(
                 f"[SHAZAM] Fout na {monotonic() - started_at:.1f} s: "
                 f"{type(error).__name__}"
             )
-            self.state.set(State.IDLE)
             return
 
-        if recognized_track is None:
-            self.register_no_match(
-                f"[SHAZAM] Geen match na {monotonic() - started_at:.1f} s"
-            )
-            self.state.set(State.IDLE)
+        if ended_at <= self.newest_result_at:
             return
+        self.newest_result_at = ended_at
 
-        # Er is een geldige track herkend.
-        self.no_match_count = 0
-        recognized_track.recorded_at = recorded_at
-
-        print(
-            f"[SHAZAM] Match na {monotonic() - started_at:.1f} s: "
-            f"{recognized_track.artist} - {recognized_track.title}"
+        level = max(chunk.level for chunk in sample)
+        summary = (
+            f"na {monotonic() - started_at:.1f} s "
+            f"({duration:.0f} s geluid, niveau {level:.0f})"
         )
 
-        if (
-            self.current_track is not None
-            and recognized_track.is_same_as(self.current_track)
-        ):
-            print("Nummer is al actief. Spotify wordt alleen bijgestuurd.")
-            self.spotify_sync.follow(recognized_track)
-            self.state.set(State.IDLE)
+        if track is None:
+            self.register_no_match(f"[SHAZAM] Geen match {summary}")
+            if self.no_match_count >= self.MAX_NO_MATCH_COUNT:
+                self.schedule_attempt(self.SLOW_RETRY_SECONDS)
             return
 
-        self.current_track = recognized_track
-        self.events.emit(Events.TRACK_CHANGED, recognized_track)
-        self.state.set(State.PLAYING)
+        print(f"[SHAZAM] Match {summary}: {track.artist} - {track.title}")
 
-        self.spotify_sync.follow(recognized_track)
+        self.no_match_count = 0
+        track.recorded_at = ended_at - duration
+        self.on_match(track, confident=duration >= self.MAX_SAMPLE_SECONDS)
+
+    def on_match(self, track, confident: bool) -> None:
+        # Een kort fragment kan een verkeerde versie opleveren: sneller nakijken.
+        # Is er intussen een nieuw nummer begonnen, dan blijft diens planning staan.
+        if self.heard_seconds >= self.FIRST_SAMPLE_SECONDS:
+            self.schedule_attempt(
+                self.RECHECK_SECONDS if confident else self.RETRY_SECONDS
+            )
+
+        if self.current_track is None or not track.is_same_as(self.current_track):
+            self.current_track = track
+            self.events.emit(Events.TRACK_CHANGED, track)
+            self.state.set(State.PLAYING)
+
+        # Zelfde nummer: Spotify wordt alleen bijgestuurd.
+        self.spotify_sync.follow(track)
+
+    async def listen(self) -> None:
+        try:
+            await asyncio.to_thread(self.audio.start)
+            while True:
+                self.hear(await asyncio.to_thread(self.audio.read))
+        finally:
+            self.audio.stop()
 
     async def run(self):
         self.print_header()
+        weather_task = asyncio.create_task(self.update_weather())
 
         try:
             while True:
                 try:
-                    await self.run_pipeline()
-                    self.error_count = 0
+                    await self.listen()
                 except Exception as error:
                     self.register_error(error)
 
-                await asyncio.sleep(
-                    self.SILENCE_INTERVAL_SECONDS
-                    if self.silence_count > 0 and self.current_track is not None
-                    else self.SCAN_INTERVAL_SECONDS
-                )
+                self.fragment = []
+                self.heard_seconds = 0.0
+                self.next_attempt_at = self.FIRST_SAMPLE_SECONDS
+                await asyncio.sleep(self.RESTART_SECONDS)
 
         except asyncio.CancelledError:
+            weather_task.cancel()
+            self.cancel_attempts()
             await self.spotify_sync.stop()
