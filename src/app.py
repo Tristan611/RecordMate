@@ -1,16 +1,38 @@
 import asyncio
+import os
 import sys
 
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QApplication
-from qasync import QEventLoop
 
-from display.manager import DisplayManager
-from recordmate import RecordMate
+DESIGN_WIDTH, DESIGN_HEIGHT = 800, 480
+
+
+def scale_to_screen() -> None:
+    """
+    De schermen zijn ontworpen voor 800x480. Stuurt de Pi een hogere resolutie
+    naar het touchscreen, dan wordt alles vergroot in plaats van piepklein.
+    Qt leest de schaal alleen bij het opstarten, daarom start RecordMate
+    zichzelf dan één keer opnieuw.
+    """
+    if "QT_SCALE_FACTOR" in os.environ:
+        return
+    probe = QGuiApplication(sys.argv)
+    size = probe.primaryScreen().size() * probe.primaryScreen().devicePixelRatio()
+    scale = min(size.width() / DESIGN_WIDTH, size.height() / DESIGN_HEIGHT)
+    print(f"[DISPLAY] Scherm {size.width()}x{size.height()}, schaal {scale:.2f}", flush=True)
+    os.environ["QT_SCALE_FACTOR"] = f"{scale:.4f}"
+    os.execv(sys.executable, [sys.executable, *sys.argv])
 
 
 async def main():
+    from display.manager import DisplayManager
+    from recordmate import RecordMate
 
     display = DisplayManager()
+    display.setCursor(Qt.CursorShape.BlankCursor)
+    display.setGeometry(QGuiApplication.primaryScreen().geometry())
     display.showFullScreen()
 
     app = RecordMate(display)
@@ -19,6 +41,10 @@ async def main():
 
 
 if __name__ == "__main__":
+    scale_to_screen()
+
+    import core.config  # noqa: F401  (leest .env voordat de schermen starten)
+    from qasync import QEventLoop
 
     qt_app = QApplication(sys.argv)
 

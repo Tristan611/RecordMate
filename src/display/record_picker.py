@@ -183,6 +183,7 @@ class RecordPicker(QWidget):
     def __init__(self, back_to_menu):
         super().__init__()
         self.setObjectName("recordPicker")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.setStyleSheet("""
             QWidget#recordPicker { background: #100d0d; }
             QLabel { color: #fff3e8; }
@@ -190,7 +191,7 @@ class RecordPicker(QWidget):
             QLabel#pickerTitle { font-size: 24px; font-weight: 700; }
             QLabel#pickerArtist { color: #c4b1a3; font-size: 16px; }
             QPushButton { color: #fff3e8; background: #29211e; padding: 8px 18px;
-                          border: 1px solid #554336; border-radius: 9px;
+                          border: 1px solid #554336; border-radius: 20px;
                           font-size: 16px; min-height: 32px; }
             QPushButton#spinAgain { color: #1d1510; background: #d7a47a; font-weight: 700; }
             QPushButton:pressed { background: #564032; color: #fff3e8; }
