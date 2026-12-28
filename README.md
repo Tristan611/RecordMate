@@ -79,7 +79,7 @@ pip install -r requirements.txt
 | `src/core` | Instellingen, statussen en gebeurtenissen |
 | `scripts` | Losse hulpjes om één onderdeel op de Pi te proberen |
 
-Staat de geluidskaart niet op `plughw:3,0`, zoek het juiste nummer dan op met `arecord -l` en pas het aan in `src/audio/recorder.py`.
+De geluidskaart wordt vanzelf gevonden. Kiest RecordMate de verkeerde, zoek dan het juiste nummer op met `arecord -l` en zet het in `.env`, bijvoorbeeld `AUDIO_DEVICE=plughw:3,0`.
 
 ## Sleutels en versiebeheer
 

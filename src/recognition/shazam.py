@@ -1,22 +1,45 @@
+from aiohttp_retry import ExponentialRetry
 from shazamio import Shazam
+from shazamio.client import HTTPClient
 
 from Models.recognized_track import RecognizedTrack
+
+
+async def _log_status(_session, _context, params) -> None:
+    if params.response.status != 200:
+        print(f"[SHAZAM] Server antwoordt met {params.response.status}")
+
+
+async def _log_exception(_session, _context, params) -> None:
+    print(f"[SHAZAM] Verbinding mislukt ({type(params.exception).__name__})")
 
 
 class ShazamRecognizer:
 
     def __init__(self):
-        self.shazam = Shazam()
+        # Standaard probeert shazamio het 20 keer met steeds langere pauzes,
+        # samen al snel een halve minuut. Liever kort: er volgt vanzelf een
+        # nieuwe poging met verser geluid.
+        http_client = HTTPClient(
+            retry_options=ExponentialRetry(
+                attempts=3,
+                start_timeout=0.25,
+                statuses={429, 500, 502, 503, 504},
+            )
+        )
+        http_client.trace_config.on_request_end.append(_log_status)
+        http_client.trace_config.on_request_exception.append(_log_exception)
+        self.shazam = Shazam(http_client=http_client)
 
-    async def recognize(self, file_path: str):
-
-        result = await self.shazam.recognize(file_path)
+    async def recognize(self, audio: str | bytes):
+        """Herkent een geluidsbestand (pad) of de inhoud ervan."""
+        result = await self.shazam.recognize(audio)
 
         track = result.get("track")
 
         if not track or not track.get("title") or not track.get("subtitle"):
             return None
-        
+
         album = ""
 
         for section in (track.get("sections") or []):
