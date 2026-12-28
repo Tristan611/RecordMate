@@ -1,8 +1,10 @@
 import asyncio
 from time import monotonic
 
+from spotipy.exceptions import SpotifyException
+
 from Models.recognized_track import RecognizedTrack
-from spotify.manager import SpotifyManager
+from spotify.manager import NotPlayable, SpotifyManager
 
 
 class SpotifySync:
@@ -37,6 +39,9 @@ class SpotifySync:
 
             try:
                 outcome = await asyncio.to_thread(self._apply, target)
+            except SpotifyException as error:
+                # De volledige tekst bevat adressen; status en reden volstaan.
+                outcome = f"fout ({error.http_status}, {error.reason})"
             except Exception as error:
                 outcome = f"fout ({type(error).__name__})"
 
@@ -67,10 +72,12 @@ class SpotifySync:
             self.manager.start()
             self.started = True
 
-        if self.manager.play(target):
-            self.playing = target
-            return "afspelen gestart"
+        try:
+            self.manager.play(target)
+        except NotPlayable as reason:
+            # Laat het vorige nummer niet doorspelen onder een ander nummer.
+            self.manager.pause()
+            return f"afspelen niet gestart: {reason}"
 
-        # Laat het vorige nummer niet doorspelen onder een ander nummer.
-        self.manager.pause()
-        return "afspelen niet gestart"
+        self.playing = target
+        return "afspelen gestart"

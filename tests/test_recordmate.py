@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 from audio.listener import CHUNK_SECONDS, AudioError, Chunk
 from Models.recognized_track import RecognizedTrack
 from recordmate import RecordMate
+from spotify.manager import NotPlayable
 from spotify.sync import SpotifySync
 
 LOUD = (1400).to_bytes(2, "little") * 100
@@ -36,7 +37,6 @@ class RecordMateTest(unittest.IsolatedAsyncioTestCase):
         self.app.weather_manager.get_weather.return_value = None
 
         self.spotify = MagicMock()
-        self.spotify.play.return_value = True
         self.app.spotify_sync = SpotifySync(self.spotify)
 
         self.now = 0.0
@@ -190,7 +190,7 @@ class RecordMateTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.spotify.pause.call_count, 2)
 
     async def test_failed_spotify_start_is_retried(self):
-        self.spotify.play.side_effect = [False, True]
+        self.spotify.play.side_effect = [NotPlayable("geen apparaat"), None]
         await self.play(song("A"), 9)
         self.assertEqual(self.spotify.play.call_count, 2)
 
