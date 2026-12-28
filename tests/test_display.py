@@ -8,6 +8,7 @@ from PySide6.QtCore import QEvent, QPointF, Qt
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication
 
+from discogs.sides import Next, Record, SideEnd
 from display import weather_icon
 from display.cover_loader import match_album, match_search, sharp_url
 from display.manager import DisplayManager
@@ -215,6 +216,37 @@ def test_fout_is_zichtbaar_en_daarna_komt_de_plaat_terug(display):
     assert display.playing_page.cover is not None
     display.clear_track()
     assert display.stack.currentWidget() is display.idle_page
+
+
+def side_end(kind=Next.TURN):
+    return SideEnd(kind, Record(1, "Album", ("Artiest",)), "B", "Eerste nummer")
+
+
+def test_omdraaien_blijft_staan_tot_het_volgende_nummer(display):
+    display.show_playing(track("Een"))
+    display.cover_loader.handle("shazam", picture("red"))
+    display.show_side_ending(side_end())
+    assert display.playing_page.notice == "Bijna tijd om te draaien"
+
+    display.show_side_end(side_end())
+    display.clear_track()
+    display.show_listening()
+    assert display.stack.currentWidget() is display.turn_page
+    assert display.turn_page.cover is not None
+
+    display.show_playing(track("Twee"))
+    display.hide_side_end()
+    assert display.stack.currentWidget() is display.playing_page
+    assert display.playing_page.notice == ""
+
+
+def test_omdraaien_verdwijnt_na_aanraken_of_wachten(display):
+    for dismiss in (display.turn_page.dismissed.emit, display.turn_timer.timeout.emit):
+        display.show_playing(track("Een"))
+        display.show_side_end(side_end(Next.FINISHED))
+        display.clear_track()
+        dismiss()
+        assert display.stack.currentWidget() is display.idle_page
 
 
 def test_weer_gebruikt_ingestelde_plaats(monkeypatch):

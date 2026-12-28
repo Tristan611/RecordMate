@@ -48,6 +48,7 @@ Het doel: van werkend prototype naar een premium muziekaccessoire dat zelfstandi
 - [ ] Statistieken van afgespeelde platen
 - [ ] Meest gedraaide artiesten en albums tonen
 - [ ] Herkende platen koppelen aan Discogs
+- [ ] Seintje geven als de plaat om moet
 - [ ] Favoriete platen selecteren
 - [ ] Record Picker filteren op genre of artiest
 - [ ] Instellingenmenu op het touchscreen
