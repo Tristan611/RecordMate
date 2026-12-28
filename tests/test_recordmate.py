@@ -7,8 +7,9 @@ from Models.recognized_track import RecognizedTrack
 from recordmate import RecordMate
 from spotify.sync import SpotifySync
 
-LOUD = (3000).to_bytes(2, "little") * 100
-QUIET = bytes(200)
+LOUD = (1400).to_bytes(2, "little") * 100
+INTRO = (120).to_bytes(2, "little") * 100
+QUIET = (6).to_bytes(2, "little") * 100
 
 
 def song(title, isrc=""):
@@ -55,10 +56,10 @@ class RecordMateTest(unittest.IsolatedAsyncioTestCase):
         if self.app.spotify_sync.task:
             await self.app.spotify_sync.task
 
-    async def play(self, playing, seconds):
+    async def play(self, playing, seconds, sound=LOUD):
         """Laat `seconds` geluid horen; playing "stil" is stilte."""
         self.playing = None if playing == "stil" else playing
-        data = QUIET if playing == "stil" else LOUD
+        data = QUIET if playing == "stil" else sound
 
         for _ in range(int(seconds / CHUNK_SECONDS)):
             self.now += CHUNK_SECONDS
@@ -84,6 +85,18 @@ class RecordMateTest(unittest.IsolatedAsyncioTestCase):
         await self.play(song("A"), 6)
         track = self.spotify.play.call_args.args[0]
         self.assertEqual(track.recorded_at, 10.0)
+
+    async def test_soft_intro_counts_as_music(self):
+        await self.play("stil", 3)
+        await self.play(song("A"), 5.5, INTRO)
+        self.display.show_playing.assert_called_once()
+
+    async def test_keeps_trying_while_connection_hangs(self):
+        self.delay = 1000
+        await self.play(song("A"), 19)
+        self.delay = 1
+        await self.play(song("A"), 4.5)
+        self.display.show_playing.assert_called_once()
 
     async def test_slow_server_does_not_block_next_attempts(self):
         self.delay = 16
@@ -154,7 +167,7 @@ class RecordMateTest(unittest.IsolatedAsyncioTestCase):
 
         self.requested_at.clear()
         await self.play(None, 60)
-        self.assertLessEqual(len(self.requested_at), 4)
+        self.assertLessEqual(len(self.requested_at), 8)
 
     async def test_failed_pause_is_repeated(self):
         await self.play(song("A"), 10)

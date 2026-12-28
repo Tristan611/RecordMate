@@ -11,7 +11,8 @@ from core.events import Events
 from weather.manager import WeatherManager
 
 class RecordMate:
-    AUDIO_THRESHOLD = 300.0
+    # Gemeten op de Pi: 1 tot 6 in stilte, een zacht intro begint rond 120.
+    AUDIO_THRESHOLD = 40.0
 
     # Vanaf hier geldt stilte als pauze tussen twee nummers. Het geluid erna
     # telt als een nieuw nummer en wordt meteen herkend.
@@ -27,10 +28,11 @@ class RecordMate:
     RECHECK_SECONDS = 12
     # Na te veel missers op rij (bijvoorbeeld bij ruis) Shazam ontzien.
     MAX_NO_MATCH_COUNT = 5
-    SLOW_RETRY_SECONDS = 15
+    SLOW_RETRY_SECONDS = 8
 
-    # Reageert Shazam traag, dan loopt een volgende poging er alvast naast.
-    MAX_ATTEMPTS_AT_ONCE = 3
+    # Hapert de verbinding, dan loopt een volgende poging er alvast naast.
+    # Genoeg om elke 3 s te blijven proberen tot de oudste verloopt.
+    MAX_ATTEMPTS_AT_ONCE = 7
     RECOGNITION_TIMEOUT_SECONDS = 20
 
     WEATHER_INTERVAL_SECONDS = 60
