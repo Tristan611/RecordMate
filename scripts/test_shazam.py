@@ -1,7 +1,6 @@
 import os
 import sys
 import asyncio
-import json
 
 sys.path.append(
     os.path.abspath(
@@ -16,7 +15,12 @@ async def main():
 
     recognizer = ShazamRecognizer()
 
-    track = await recognizer.recognize("test.wav")
+    file_path = sys.argv[1] if len(sys.argv) > 1 else "recordings/latest.wav"
+    track = await recognizer.recognize(file_path)
+
+    if track is None:
+        print("Geen nummer herkend.")
+        return
 
     print(f"Title : {track.title}")
     print(f"Artist: {track.artist}")
