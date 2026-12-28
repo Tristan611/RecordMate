@@ -28,6 +28,8 @@ def scale_to_screen() -> None:
 
 async def main():
     from display.manager import DisplayManager
+    from history.recorder import HistoryRecorder
+    from history.store import HistoryStore
     from recordmate import RecordMate
 
     display = DisplayManager()
@@ -35,7 +37,9 @@ async def main():
     display.setGeometry(QGuiApplication.primaryScreen().geometry())
     display.showFullScreen()
 
-    app = RecordMate(display)
+    history = HistoryRecorder(HistoryStore())
+    display.follow_history(history)
+    app = RecordMate(display, history)
 
     await app.run()
 

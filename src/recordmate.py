@@ -4,6 +4,7 @@ from time import monotonic
 from audio.listener import CHUNK_SECONDS, AudioError, AudioListener, Chunk, to_wav
 from core.state import State
 from core.state_manager import StateManager
+from history.recorder import HistoryRecorder
 from recognition.manager import RecognitionManager
 from spotify.sync import SpotifySync
 from core.event_manager import EventManager
@@ -45,8 +46,9 @@ class RecordMate:
     # Pas na meerdere fouten op rij een foutscherm tonen.
     MAX_ERROR_COUNT = 3
 
-    def __init__(self, display):
+    def __init__(self, display, history: HistoryRecorder):
         self.display = display
+        self.history = history
 
         self.events = EventManager()
         self.state = StateManager(self.events)
@@ -136,6 +138,7 @@ class RecordMate:
             return
 
         self.current_track = None
+        self.history.stopped()
         self.events.emit(Events.TRACK_CLEARED)
         print("Muziek is gestopt. Huidige track is gewist.")
 
@@ -325,6 +328,8 @@ class RecordMate:
             self.events.emit(Events.TRACK_CHANGED, track)
             self.state.set(State.PLAYING)
 
+        self.history.heard(track)
+
         # Zelfde nummer: Spotify wordt alleen bijgestuurd.
         self.spotify_sync.follow(track)
 
@@ -356,3 +361,4 @@ class RecordMate:
             weather_task.cancel()
             self.cancel_attempts()
             await self.spotify_sync.stop()
+            self.history.close()

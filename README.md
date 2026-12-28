@@ -8,6 +8,7 @@ RecordMate is een vinylmaatje op een Raspberry Pi. Het luistert mee met de plate
 - Het herkende nummer starten op Spotify
 - Een draaiende plaat tonen met hoes, titel en artiest
 - Klok en actueel weer in rust, via Open-Meteo
+- Bijhouden wat je draait, met een statistiekscherm: veeg op het hoofdscherm naar rechts
 - Een willekeurige plaat uit je Discogs-collectie kiezen met de Record Picker
 
 Wat er nog gaat komen staat in de [roadmap](ROADMAP.md).
@@ -75,11 +76,18 @@ pip install -r requirements.txt
 | `src/recognition` | Herkenning via Shazam |
 | `src/spotify` | Inloggen, zoeken en afspelen |
 | `src/display` | Schermen, animaties en Record Picker |
+| `src/history` | Luistergeschiedenis en statistieken |
 | `src/weather` | Weer ophalen |
 | `src/core` | Instellingen, statussen en gebeurtenissen |
 | `scripts` | Losse hulpjes om één onderdeel op de Pi te proberen |
 
 De geluidskaart wordt vanzelf gevonden. Kiest RecordMate de verkeerde, zoek dan het juiste nummer op met `arecord -l` en zet het in `.env`, bijvoorbeeld `AUDIO_DEVICE=plughw:3,0`.
+
+## Luistergeschiedenis
+
+RecordMate bewaart welke nummers je draait in `~/.local/share/recordmate/geschiedenis.db`, met elke dag een reservekopie ernaast. Dat staat bewust buiten de projectmap: `git pull` raakt het niet en het komt nooit op GitHub. Verhuis je naar een andere SD-kaart, neem die map dan mee.
+
+Een nummer telt mee zodra het twee keer herkend is of twintig seconden in beeld stond. Nummers van dezelfde plaat achter elkaar zijn samen één draaibeurt.
 
 ## Sleutels en versiebeheer
 

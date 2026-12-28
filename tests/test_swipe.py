@@ -10,6 +10,8 @@ from tests.test_display import display, track  # noqa: F401
 
 @pytest.fixture
 def pages(display):  # noqa: F811
+    # Los van de echte zijpagina's testen.
+    display.side_pages = {LEFT: [], RIGHT: []}
     left, right = SidePage(), SidePage()
     display.add_side_page(left, LEFT)
     display.add_side_page(right, RIGHT)

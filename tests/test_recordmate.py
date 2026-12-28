@@ -30,7 +30,7 @@ class RecordMateTest(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(patcher.stop)
 
         with patch("recordmate.RecognitionManager"):
-            self.app = RecordMate(MagicMock())
+            self.app = RecordMate(MagicMock(), MagicMock())
         self.display = self.app.display
         self.app.weather_manager = MagicMock()
         self.app.weather_manager.get_weather.return_value = None

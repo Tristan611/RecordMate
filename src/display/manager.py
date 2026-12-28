@@ -16,6 +16,7 @@ from display.overlay import Overlay, is_night, read_time
 from display.playing_page import PlayingPage
 from display.record_picker import RecordPicker
 from display.side_page import SidePage
+from display.stats_page import StatsPage
 from display.swipe import SwipeLayer
 
 PROJECT_DIR = Path(__file__).resolve().parents[2]
@@ -75,7 +76,10 @@ class DisplayManager(QWidget):
         self.home_timer.timeout.connect(self.go_home)
 
         self.overlay = Overlay(self)
-        self.cover_loader = CoverLoader(CoverStore(self.COVER_DIR), self)
+        covers = CoverStore(self.COVER_DIR)
+        self.stats_page = StatsPage(covers, self.current_time)
+        self.add_side_page(self.stats_page, LEFT)
+        self.cover_loader = CoverLoader(covers, self)
         self.cover_loader.loaded.connect(self.playing_page.set_cover)
 
         self.awake_timer = QTimer(self)
@@ -217,6 +221,9 @@ class DisplayManager(QWidget):
             self.home_timer.stop()
 
     # --- aangeroepen door RecordMate --------------------------------------
+
+    def follow_history(self, history) -> None:
+        history.follow(self.stats_page.plays_changed.emit)
 
     def show_status(self, text: str, busy: bool = False) -> None:
         self.idle_page.set_status(text, busy)
