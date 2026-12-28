@@ -133,7 +133,9 @@ class PlayingPage(QWidget):
         if self.width() < 100:
             return
         if self.scene is not None and self.isVisible():
-            self.previous = self.scene
+            # Komt de hoes meteen na de titel, dan vloeit het vorige beeld direct over.
+            if self.previous is None or self.fade > 0.1:
+                self.previous = self.scene
             self.fade_animation.stop()
             self.fade = 0.0
             self.fade_animation.start()

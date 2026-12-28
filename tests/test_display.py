@@ -9,7 +9,7 @@ from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication
 
 from display import weather_icon
-from display.cover_loader import cover_urls, match_search
+from display.cover_loader import match_album, match_search, sharp_url
 from display.manager import DisplayManager
 from display.overlay import is_night
 from weather.manager import WeatherManager
@@ -21,19 +21,27 @@ def picture(color) -> bytes:
     return buffer.getvalue()
 
 
-def track(title, url="https://example.invalid/a.jpg"):
-    return SimpleNamespace(title=title, artist="Artiest", album="Album", cover_url=url)
+def track(title, url="https://example.invalid/a.jpg", album="Album", **ids):
+    return SimpleNamespace(
+        title=title, artist="Artiest", album=album, cover_url=url, **ids
+    )
 
 
 @pytest.fixture
-def display(monkeypatch):
+def display(monkeypatch, tmp_path):
     app = QApplication.instance() or QApplication([])
     monkeypatch.setattr(
         DisplayManager, "current_time", lambda self: datetime(2026, 12, 28, 20, 0)
     )
+    monkeypatch.setattr(DisplayManager, "COVER_DIR", tmp_path / "hoezen")
     window = DisplayManager()
     window.requests = []
-    window.cover_loader.get = lambda url, kind: window.requests.append((url.toString(), kind))
+
+    def get(url, kind):
+        window.cover_loader.waiting += 1
+        window.requests.append((url.toString(), kind))
+
+    window.cover_loader.get = get
     window.show()
     app.processEvents()
     yield window
@@ -43,18 +51,18 @@ def display(monkeypatch):
 
 def test_vorige_hoes_verdwijnt_direct_bij_nieuw_nummer(display):
     display.show_playing(track("Een"))
-    display.cover_loader.handle("cover", picture("red"))
+    display.cover_loader.handle("shazam", picture("red"))
     assert display.playing_page.cover is not None
 
-    display.show_playing(track("Twee", url=""))
+    display.show_playing(track("Twee", url="", album="Ander album"))
     assert display.playing_page.cover is None
-    assert display.requests[-1][1] == "search"
+    assert display.requests[-1][1] == "zoeken"
 
 
 def test_zelfde_nummer_opnieuw_houdt_de_hoes(display):
     current = track("Een")
     display.show_playing(current)
-    display.cover_loader.handle("cover", picture("red"))
+    display.cover_loader.handle("shazam", picture("red"))
     display.show_playing(current)
     assert display.playing_page.cover is not None
 
@@ -66,7 +74,7 @@ def test_laat_antwoord_van_vorig_nummer_telt_niet(display):
 
     class LateReply:
         def deleteLater(self): pass
-        def property(self, name): return {"request_id": old_request, "kind": "cover"}[name]
+        def property(self, name): return {"request_id": old_request, "kind": "shazam"}[name]
 
     display.cover_loader.on_finished(LateReply())
     assert display.playing_page.cover is None
@@ -74,9 +82,9 @@ def test_laat_antwoord_van_vorig_nummer_telt_niet(display):
 
 def test_mislukte_hoes_wordt_opnieuw_geprobeerd(display):
     display.show_playing(track("Een"))
-    display.cover_loader.handle("cover", b"")
-    assert display.requests[-1][1] == "search"
-    display.cover_loader.handle("search", b"")
+    display.cover_loader.handle("shazam", b"")
+    assert display.requests[-1][1] == "zoeken"
+    display.cover_loader.handle("zoeken", b"")
     assert display.cover_loader.retry.isActive()
     display.clear_track()
     assert not display.cover_loader.retry.isActive()
@@ -96,10 +104,75 @@ def test_zoekresultaat_moet_echt_kloppen():
     assert match_search(results, "DARE", "Gorillaz", "Onbekend album") == ""
 
 
+def test_ander_deel_of_liveplaat_is_een_ander_album():
+    def found(collection, album):
+        item = {"trackName": "Een", "artistName": "Artiest",
+                "collectionName": collection, "artworkUrl100": "hoes"}
+        return match_search([item], "Een", "Artiest", album)
+
+    assert found("Hits (Vol. 2)", "Hits (Vol. 1)") == ""
+    assert found("Album (Live)", "Album") == ""
+    assert found("Album (Deluxe Edition)", "Album") == "hoes"
+    assert found("Een - Single", "Een") == "hoes"
+
+
+def test_albumnummer_van_shazam_wijst_de_hoes_aan():
+    results = [
+        {"wrapperType": "track", "collectionId": 5, "artworkUrl100": "nummer"},
+        {"wrapperType": "collection", "collectionId": 6, "artworkUrl100": "ander"},
+        {"wrapperType": "collection", "collectionId": 5, "artworkUrl100": "goed"},
+    ]
+    assert match_album(results, "5") == "goed"
+    assert match_album(results, "") == ""
+
+
 def test_apple_hoes_wordt_scherper_opgevraagd():
     url = "https://is1-ssl.mzstatic.com/image/thumb/x/cover.jpg/400x400cc.jpg"
-    assert cover_urls(url) == [url.replace("400x400", "800x800"), url]
-    assert cover_urls("") == []
+    assert sharp_url(url) == url.replace("400x400", "800x800")
+    assert sharp_url("https://example.invalid/400x400cc.jpg").endswith("400x400cc.jpg")
+
+
+def test_volgend_nummer_van_hetzelfde_album_heeft_direct_de_hoes(display):
+    display.show_playing(track("Een"))
+    display.cover_loader.handle("shazam", picture("red"))
+    display.requests.clear()
+
+    display.show_playing(track("Twee", url=""))
+    assert display.playing_page.cover is not None
+    assert display.requests == []
+
+    display.show_playing(track("Drie", album="Ander album"))
+    assert display.playing_page.cover is None
+
+
+def test_zonder_hoes_van_shazam_meteen_naar_apple(display):
+    display.show_playing(track("Een", url="", apple_album_id="5", apple_song_id=""))
+    assert "lookup?id=5" in display.requests[0][0]
+    answer = b'{"results": [{"wrapperType": "collection", "collectionId": 5,' \
+             b' "artworkUrl100": "https://example.invalid/b.jpg"}]}'
+    display.cover_loader.handle("zoeken", b"")
+    display.cover_loader.handle("zoeken", answer)
+    display.cover_loader.handle("apple", picture("blue"))
+    assert display.playing_page.cover is not None
+    assert not display.cover_loader.retry.isActive()
+
+
+def test_trage_shazam_hoes_start_apple_erbij(display):
+    display.show_playing(track("Een"))
+    assert display.cover_loader.backup.isActive()
+    display.cover_loader.start_backup()
+    assert display.requests[-1][1] == "zoeken"
+
+
+def test_scherpe_versie_vervangt_alleen_de_gewone(display):
+    display.show_playing(track("Een"))
+    loader = display.cover_loader
+    loader.waiting = 3
+    loader.handle("shazam", picture("red"))
+    loader.handle("scherp", picture("blue"))
+    assert loader.shown == "scherp"
+    loader.handle("apple", picture("green"))
+    assert loader.shown == "scherp"
 
 
 def test_nacht_loopt_over_twaalf_uur_heen():
@@ -132,7 +205,7 @@ def test_dimt_na_elf_uur_en_aanraken_maakt_wakker(display):
 def test_fout_is_zichtbaar_en_daarna_komt_de_plaat_terug(display):
     current = track("Een")
     display.show_playing(current)
-    display.cover_loader.handle("cover", picture("red"))
+    display.cover_loader.handle("shazam", picture("red"))
     display.show_error("No sound input. Check the USB cable.")
     assert display.stack.currentWidget() is display.idle_page
     assert "USB-kabel" in display.idle_page.status

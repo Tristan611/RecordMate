@@ -16,6 +16,10 @@ class RecognizedTrack:
     # time.monotonic() op het moment dat de opname begon.
     recorded_at: float | None = None
 
+    # Nummers bij Apple Music, om precies de juiste hoes op te zoeken.
+    apple_album_id: str = ""
+    apple_song_id: str = ""
+
     def is_same_as(self, other: "RecognizedTrack") -> bool:
         if self.isrc and self.isrc == other.isrc:
             return True

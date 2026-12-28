@@ -26,13 +26,19 @@ class ShazamRecognizer:
                         album = item.get("text") or ""
 
         matches = result.get("matches") or [{}]
+        images = track.get("images") or {}
+        actions = (track.get("hub") or {}).get("actions") or []
 
         return RecognizedTrack(
             title=track["title"],
             artist=track["subtitle"],
             album=album,
-            cover_url=(track.get("images") or {}).get("coverart") or "",
+            cover_url=images.get("coverart") or images.get("coverarthq") or "",
             isrc=track.get("isrc") or "",
             genre=(track.get("genres") or {}).get("primary") or "",
             offset_seconds=matches[0].get("offset"),
+            apple_album_id=str(track.get("albumadamid") or ""),
+            apple_song_id=next(
+                (str(action["id"]) for action in actions if action.get("id")), ""
+            ),
         )

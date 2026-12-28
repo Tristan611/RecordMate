@@ -23,6 +23,7 @@ ACCENT = "#d7a47a"
 INK = "#0c0a0b"
 TEXT = "#fbf4ec"
 MUTED = "#b9aca3"
+BACKDROP_LIGHTNESS = 58
 
 FONT_DIR = Path(__file__).parent / "fonts"
 _family: str | None = None
@@ -127,7 +128,12 @@ def paint_backdrop(painter: QPainter, rect: QRectF, image: QImage | None) -> Non
     painter.fillRect(rect, QColor(INK))
     if image is not None:
         draw_cropped(painter, rect, QPixmap.fromImage(image))
-        painter.fillRect(rect, QColor(8, 6, 8, 120))
+        # Een lichte hoes extra dempen, anders straalt het hele scherm in een donkere kamer.
+        light = image.scaled(
+            1, 1, mode=Qt.TransformationMode.SmoothTransformation
+        ).pixelColor(0, 0).lightness()
+        dim = min(0.82, max(0.45, 1 - BACKDROP_LIGHTNESS / max(light, 1)))
+        painter.fillRect(rect, QColor(8, 6, 8, round(255 * dim)))
     else:
         for x, y, radius, color in (
             (0.12, 0.0, 0.75, "#4a2c1e"),

@@ -9,7 +9,7 @@ from PySide6.QtCore import QEvent, QTimer
 from PySide6.QtWidgets import QApplication, QStackedWidget, QWidget
 
 from display import theme
-from display.cover_loader import CoverLoader
+from display.cover_loader import CoverLoader, CoverStore
 from display.idle_page import IdlePage
 from display.overlay import Overlay, is_night, read_time
 from display.playing_page import PlayingPage
@@ -27,6 +27,7 @@ class DisplayManager(QWidget):
     """
 
     AWAKE_SECONDS = 30
+    COVER_DIR = Path.home() / ".cache" / "recordmate" / "hoezen"
     ERRORS = {
         "Something went wrong": "Er ging iets mis, ik probeer het opnieuw",
         "No sound input. Check the USB cable.": "Geen geluid, controleer de USB-kabel",
@@ -58,7 +59,7 @@ class DisplayManager(QWidget):
         self.idle_page.pick_requested.connect(self.open_record_picker)
 
         self.overlay = Overlay(self)
-        self.cover_loader = CoverLoader(self)
+        self.cover_loader = CoverLoader(CoverStore(self.COVER_DIR), self)
         self.cover_loader.loaded.connect(self.playing_page.set_cover)
 
         self.awake_timer = QTimer(self)
