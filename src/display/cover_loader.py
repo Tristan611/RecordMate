@@ -111,8 +111,11 @@ class CoverLoader(QObject):
     """
 
     loaded = Signal(object, object, str)
-    RETRY_SECONDS = (3, 10, 30, 60, 300)
+    RETRY_SECONDS = (2, 4, 8, 15, 30, 60, 300)
     BACKUP_AFTER_MS = 1200
+    # Ruim: op een trage verbinding duurde een antwoord op de Pi tot 18 seconden.
+    # De bronnen lopen tegelijk, dus lang wachten houdt niets anders tegen.
+    TIMEOUT_MS = 25000
 
     def __init__(self, store: CoverStore, parent=None):
         super().__init__(parent)
@@ -192,7 +195,7 @@ class CoverLoader(QObject):
     def get(self, url: QUrl, kind: str) -> None:
         self.waiting += 1
         request = QNetworkRequest(url)
-        request.setTransferTimeout(8000)
+        request.setTransferTimeout(self.TIMEOUT_MS)
         request.setRawHeader(b"User-Agent", b"RecordMate/1.0")
         reply = self.network.get(request)
         reply.setProperty("request_id", self.request_id)
