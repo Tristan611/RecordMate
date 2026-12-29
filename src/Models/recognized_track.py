@@ -15,6 +15,9 @@ class RecognizedTrack:
     offset_seconds: float | None = None
     # time.monotonic() op het moment dat de opname begon.
     recorded_at: float | None = None
+    # Afwijking in snelheid volgens Shazam (0.01 is 1%). Een platenspeler loopt
+    # nooit precies goed, tv en Spotify wel.
+    time_skew: float | None = None
 
     # Nummers bij Apple Music, om precies de juiste hoes op te zoeken.
     apple_album_id: str = ""
