@@ -96,6 +96,8 @@ vorige keuze doet niet meteen weer mee.
 - De kleur onder een hoes hoort bij het genre op Discogs.
 - Ongeveer één op de twaalf keer wint een gouden plaat. Die draait zich om en
   krijgt een feestelijker slot. Een gouden plaat is geen aparte plaat uit je kast.
+- Nieuwe platen op Discogs doen vanzelf mee. Is de lijst ouder dan tien minuten,
+  dan haalt de knop hem eerst opnieuw op. Raad de plaat doet dat ook.
 - Het geluid wordt door RecordMate zelf berekend (`src/display/picker_sound.py`).
 - Hoezen blijven bewaard in `~/.cache/recordmate/discogs/hoezen`, hoogstens 80 MB.
 

@@ -1,7 +1,9 @@
+import asyncio
 import json
 import unittest
 from tempfile import TemporaryDirectory
 from pathlib import Path
+from time import time
 from unittest.mock import MagicMock, patch
 
 import requests
@@ -273,6 +275,32 @@ class LibraryTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.calls), 2)
         saved = "".join(p.read_text() for p in self.folder.rglob("*.json"))
         self.assertNotIn("geheim", saved)
+
+    async def test_new_record_is_picked_up_after_an_hour(self):
+        answers = {"releases": self.collection("Vinyl"), "1": {"tracklist": []},
+                   "2": {"tracklist": tracklist("A1", "B1")}}
+        library = self.library(answers)
+        await library._update()
+        answers["releases"] = self.collection("Vinyl", "Vinyl")
+        await library._update()
+        self.assertEqual(len(library.all_records()), 1)
+        with patch("discogs.library.time", lambda: time() + 3601):
+            await library._update()
+        self.assertEqual(library.find(heard("Nummer A1"))[0].record.title, "Plaat 2")
+
+    async def test_restart_counts_the_age_of_the_saved_list(self):
+        await self.library({"releases": self.collection()})._update()
+        pauses = []
+
+        async def sleep(seconds):
+            pauses.append(seconds)
+            raise asyncio.CancelledError
+
+        with patch("discogs.library.time", lambda: time() + 3000), \
+                patch("discogs.library.asyncio.sleep", sleep), \
+                self.assertRaises(asyncio.CancelledError):
+            await self.library({}).keep_up_to_date()
+        self.assertAlmostEqual(pauses[0], 600, delta=5)
 
     async def test_find_reports_what_it_could_not_see(self):
         with self.assertRaises(LookupIncomplete):

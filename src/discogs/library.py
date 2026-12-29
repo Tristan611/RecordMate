@@ -29,7 +29,7 @@ class DiscogsLibrary:
     HEADERS = {"User-Agent": "RecordMate/1.0 +https://github.com/Tristan611/RecordMate"}
     FOLDER = Path.home() / ".cache" / "recordmate" / "discogs"
 
-    COLLECTION_MAX_AGE_SECONDS = 24 * 3600
+    COLLECTION_MAX_AGE_SECONDS = 3600
     # Ruim onder de limiet, zodat ook de Record Picker nog bij Discogs kan.
     PAUSE_SECONDS = 3
     RETRY_SECONDS = 600
@@ -125,16 +125,19 @@ class DiscogsLibrary:
     # --- bijhouden --------------------------------------------------------
 
     async def keep_up_to_date(self) -> None:
-        """Haalt dagelijks de collectie op, en daarna rustig elke nummerlijst."""
+        """Haalt elk uur de collectie op, en daarna rustig elke nieuwe nummerlijst."""
         if not self.username:
             print("[DISCOGS] Geen DISCOGS_USERNAME in .env, dus geen seintje om te draaien.")
             return
         if not self.token:
             print("[DISCOGS] Zonder DISCOGS_TOKEN in .env geeft Discogs geen nummerlijsten.")
         while True:
-            pause = self.COLLECTION_MAX_AGE_SECONDS
             try:
                 await self._update()
+                # Na een herstart telt de leeftijd van de bewaarde lijst mee.
+                age = await asyncio.to_thread(self._age)
+                pause = min(max(60, self.COLLECTION_MAX_AGE_SECONDS - age),
+                            self.COLLECTION_MAX_AGE_SECONDS)
             except Exception as error:
                 status = getattr(getattr(error, "response", None), "status_code", "")
                 print(f"[DISCOGS] Bijwerken mislukt ({type(error).__name__} {status}), later opnieuw.")
@@ -164,10 +167,12 @@ class DiscogsLibrary:
         with self.lock:
             return sum(bool(self._record(release_id).sides) for release_id in self.collection)
 
-    def _is_fresh(self) -> bool:
+    def _age(self) -> float:
         with self.lock:
-            saved_at = self._read_collection()
-        return 0 <= time() - saved_at < self.COLLECTION_MAX_AGE_SECONDS
+            return time() - self._read_collection()
+
+    def _is_fresh(self) -> bool:
+        return 0 <= self._age() < self.COLLECTION_MAX_AGE_SECONDS
 
     def _download_collection(self) -> None:
         collection, page, pages = {}, 1, 1
