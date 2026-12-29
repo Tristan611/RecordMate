@@ -33,7 +33,7 @@ from display.guess_game import (
     points_at,
     prepare_cover,
 )
-from display.record_picker import load_collection
+from display.record_picker import COLLECTION_MAX_AGE, load_collection
 from display.side_page import SidePage
 from display.vinyl import LABEL_SHARE, SHADOW, render_disc, render_label
 
@@ -85,6 +85,7 @@ class GuessPage(SidePage):
         # Antwoorden van een vorig spel of een oudere hoes tellen niet mee.
         self.request_id = 0
         self.fetching = False
+        self.checked_at = time.monotonic()
 
         self.pressed_at: QPointF | None = None
         self.scene: QPixmap | None = None
@@ -137,7 +138,7 @@ class GuessPage(SidePage):
         self.results = []
         self.failed_covers = 0
         self.next_question = self.next_cover = None
-        if self.records:
+        if self.records and time.monotonic() - self.checked_at < COLLECTION_MAX_AGE:
             self.queue = make_questions(self.records)
             self.prepare_next()
             self.show_next()
@@ -163,11 +164,15 @@ class GuessPage(SidePage):
 
     def on_collection(self, collection, problem: str) -> None:
         self.fetching = False
+        self.checked_at = time.monotonic()
         records = playable(collection)
         if not problem and len(records) < max(ROUNDS, OPTIONS):
             problem = "Er staan te weinig platen met een hoes in je collectie."
         if not problem:
             self.records = records
+        elif self.records:
+            # Lukt bijwerken niet, dan speelt het spel verder met de vorige lijst.
+            problem = ""
         if self.state != "loading":
             return
         if problem:

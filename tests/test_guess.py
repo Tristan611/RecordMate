@@ -224,3 +224,22 @@ def test_collectie_ophalen(page, monkeypatch):
     page.show_state("loading")
     page.on_collection([record(str(number)) for number in range(guess_game.ROUNDS)], "")
     assert page.state == "loading" and page.downloads
+
+
+def test_nieuwe_platen_doen_mee_zonder_herstart(page, monkeypatch):
+    started = []
+    monkeypatch.setenv("DISCOGS_USERNAME", "naam")
+    monkeypatch.setattr(guess_page.QThreadPool, "globalInstance",
+                        lambda: SimpleNamespace(start=started.append))
+    page.checked_at -= guess_page.COLLECTION_MAX_AGE
+    page.start_game()
+    assert page.state == "loading" and started and not page.downloads
+
+    page.on_collection([*page.records, record("Vanavond gekocht")], "")
+    assert page.records[-1].title == "Vanavond gekocht" and page.downloads
+
+
+def test_zonder_verbinding_speelt_het_spel_met_de_vorige_lijst(page):
+    page.show_state("loading")
+    page.on_collection([], "Discogs is niet bereikbaar.")
+    assert len(page.records) == 12 and page.downloads

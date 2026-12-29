@@ -1,3 +1,4 @@
+import asyncio
 import io
 from types import SimpleNamespace
 
@@ -146,3 +147,42 @@ def test_collectie_leest_alleen_vinyl(monkeypatch):
     assert load_collection("naam", "") == [
         Record("Titel", "Nirvana", "klein", "groot", "Rock", 1991), Record("Titel", "Nirvana"),
     ]
+
+
+@pytest.mark.parametrize("online", (True, False))
+def test_nieuwe_platen_doen_mee_zonder_herstart(picker, monkeypatch, online):
+    new = [*RECORDS, Record("Vanavond gekocht", "Artiest")]
+
+    def load(username, token):
+        if not online:
+            raise record_picker.requests.ConnectionError
+        return new
+
+    monkeypatch.setenv("DISCOGS_USERNAME", "naam")
+    monkeypatch.setattr(record_picker, "load_collection", load)
+    picker.checked_at -= record_picker.COLLECTION_MAX_AGE
+    asyncio.run(picker.fetch_collection())
+    # Zonder verbinding draait de band gewoon met de vorige lijst.
+    assert picker.collection == (new if online else RECORDS)
+    assert picker.winner in picker.collection
+    picker.spin()
+    assert picker.loading_task is None
+
+
+def test_oude_lijst_wordt_eerst_bijgewerkt(picker, monkeypatch):
+    fetched = []
+
+    async def fetch():
+        fetched.append(True)
+
+    monkeypatch.setattr(picker, "fetch_collection", fetch)
+
+    async def press():
+        picker.spin()
+        assert picker.loading_task is None
+        picker.checked_at -= record_picker.COLLECTION_MAX_AGE
+        picker.spin()
+        await picker.loading_task
+
+    asyncio.run(press())
+    assert fetched == [True]
