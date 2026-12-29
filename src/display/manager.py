@@ -1,6 +1,7 @@
 """Hoofdvenster van RecordMate: kiest welk scherm zichtbaar is."""
 
 import os
+from copy import copy
 from datetime import datetime
 from pathlib import Path
 from time import monotonic
@@ -22,6 +23,7 @@ from display.side_page import SidePage
 from display.stats_page import StatsPage
 from display.swipe import SwipeLayer
 from display.turn_page import TurnPage
+from history.stats import album_key
 
 PROJECT_DIR = Path(__file__).resolve().parents[2]
 LEFT, RIGHT = -1, 1
@@ -64,6 +66,7 @@ class DisplayManager(QWidget):
         self.night = False
         self.woken_at = float("-inf")
         self.has_track = False
+        self.shown_track = None
 
         self.stack = QStackedWidget(self)
         self.idle_page = IdlePage(
@@ -303,19 +306,33 @@ class DisplayManager(QWidget):
 
     def show_playing(self, track) -> None:
         self.turn_timer.stop()
-        if self.has_track and track is self.cover_loader.track:
+        if self.has_track and track is self.shown_track:
             # Zelfde nummer opnieuw gemeld: hoes en animatie laten staan.
             self.show_base_page(self.playing_page)
             return
         self.has_track = True
+        self.shown_track = track
         self.playing_page.set_track(
             track.title, track.artist, getattr(track, "album", "") or ""
         )
         self.show_base_page(self.playing_page)
         self.cover_loader.load(track)
 
+    def show_own_record(self, track, record) -> None:
+        """Vervangt het album en de hoes van Shazam door die van de eigen plaat."""
+        if not self.has_track or track is not self.shown_track:
+            return
+        if album_key(track.album or "", track.artist) == album_key(record.title, record.artist):
+            return
+        self.playing_page.set_album(record.title)
+        own = copy(track)
+        own.album = record.title
+        own.cover_url = own.apple_album_id = own.apple_song_id = ""
+        self.cover_loader.load(own, record.cover_url)
+
     def clear_track(self) -> None:
         self.has_track = False
+        self.shown_track = None
         self.cover_loader.cancel()
         self.show_idle()
         self.playing_page.clear()

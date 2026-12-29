@@ -64,6 +64,13 @@ class PlayingPage(QWidget):
         self.slide_animation.stop()
         self.slide_animation.start()
 
+    def set_album(self, album: str) -> None:
+        """Hetzelfde nummer blijkt van een andere plaat: ook de oude hoes gaat weg."""
+        self.album = album
+        self.cover = self.backdrop = None
+        self.accent = theme.ACCENT
+        self.rebuild()
+
     def set_cover(self, cover: QPixmap, backdrop: QImage, accent: str) -> None:
         self.cover, self.backdrop, self.accent = cover, backdrop, accent
         self.rebuild()

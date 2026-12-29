@@ -69,7 +69,7 @@ def count_albums(plays: list[Play]) -> list[Album]:
     keys_by_id: dict[str, tuple] = {}
     for play in sorted(plays, key=lambda play: play.started_at):
         record, title = play.record, play.title.casefold()
-        if not play.album and record is None:
+        if not play.counts or (not play.album and record is None):
             continue
         shazam_key = album_key(play.album, play.artist)
         if record is not None:
@@ -100,16 +100,18 @@ def count_albums(plays: list[Play]) -> list[Album]:
             album.artist = VARIOUS
         album.songs += 1
         album.last_played = max(album.last_played, play.ended_at)
-        name = (play.artist, play.album)
-        # Noemde Shazam een ander album, dan is dat ook een andere hoes.
-        if name not in album.names and (record is None or shazam_key == key):
-            album.names.append(name)
+        names = [(play.artist, play.album)]
+        if record is not None:
+            # Noemde Shazam een ander album, dan is dat ook een andere hoes.
+            names = [(play.artist, record.title)] + (names if shazam_key == key else [])
+        album.names += [name for name in names if name not in album.names]
     return sorted(
         albums.values(), key=lambda a: (-a.spins, -a.songs, -a.last_played)
     )
 
 
 def summarize(plays: list[Play]) -> Stats:
+    plays = [play for play in plays if play.counts]
     albums = count_albums(plays)
     names: dict[str, str] = {}
     counts: Counter[str] = Counter()

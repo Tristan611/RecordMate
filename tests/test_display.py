@@ -9,6 +9,7 @@ from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QApplication
 
 from discogs.sides import Next, Record, SideEnd
+from discogs.sides import Record
 from display import weather_icon
 from display.cover_loader import match_album, match_search, sharp_url
 from display.manager import DisplayManager
@@ -274,3 +275,39 @@ def test_elke_weersomschrijving_heeft_een_icoon():
     for code in codes:
         description = WeatherManager()._weather_description(code)
         assert weather_icon.kind_of(description) != "unknown", description
+
+
+def own_record(title="52nd Street"):
+    return Record(1, title, ("Artiest",), cover_url="https://example.invalid/discogs.jpg")
+
+
+def test_eigen_plaat_vervangt_verzamelalbum_en_hoes(display):
+    current = track("Een", album="Greatest Hits")
+    display.show_playing(current)
+    display.cover_loader.handle("shazam", picture("red"))
+    display.show_own_record(current, own_record())
+    assert display.playing_page.album == "52nd Street"
+    assert display.playing_page.cover is None
+    # Eerst een scherpe hoes van Apple bij precies dit album, anders die van Discogs.
+    assert display.requests[-1][1] == "zoeken"
+    display.cover_loader.handle("zoeken", b"")
+    assert display.requests[-1][1] == "discogs"
+    display.cover_loader.handle("discogs", picture("blue"))
+    assert display.playing_page.cover is not None
+    assert not display.cover_loader.retry.isActive()
+
+    # Hetzelfde nummer opnieuw gemeld zet Shazams album niet terug.
+    display.show_playing(current)
+    assert display.playing_page.album == "52nd Street"
+    assert current.album == "Greatest Hits"
+
+
+def test_eigen_plaat_verandert_niets_als_shazam_goed_zit_of_te_laat_is(display):
+    first = track("Een", album="52nd Street (Remastered)")
+    display.show_playing(first)
+    count = len(display.requests)
+    display.show_own_record(first, own_record())
+    assert len(display.requests) == count
+    display.show_playing(track("Twee"))
+    display.show_own_record(first, own_record("Oud"))
+    assert display.playing_page.album == "Album"

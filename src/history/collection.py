@@ -8,7 +8,7 @@ dat op meer platen staat welke het best past bij wat ervoor en erna klonk.
 
 from dataclasses import replace
 
-from discogs.sides import find_song, is_same_artist, is_various
+from discogs.sides import find_song, is_same_artist, is_similar_artist, is_various
 from history.stats import SAME_SPIN_SECONDS, album_key
 from history.store import Play
 
@@ -21,7 +21,11 @@ OTHER_ALBUM_NAME = 0.2
 
 def assign_records(plays: list[Play], records, known: dict | None = None) -> list[Play]:
     """
-    De nummers met hun plaat; zonder plaat blijft het album van Shazam gelden.
+    De nummers met hun plaat. Staat een nummer niet in de collectie, dan telt het
+    niet mee: vaak is dat een verkeerd herkende intro. Er wordt niets gewist, dus
+    een nieuwe plaat telt alsnog mee zodra die op Discogs staat.
+
+    Is de collectie nog niet opgehaald, dan telt alles mee onder Shazams album.
     In `known` blijft bewaard wat al is opgezocht, zolang de collectie gelijk blijft.
     """
     if not records:
@@ -38,9 +42,19 @@ def assign_records(plays: list[Play], records, known: dict | None = None) -> lis
         chosen = choose(choices)
         fill_gaps(sitting, chosen)
         result += [
-            replace(play, record=record) for play, record in zip(sitting, chosen)
+            replace(play, record=record,
+                    counts=record is not None or is_uncertain(play, records))
+            for play, record in zip(sitting, chosen)
         ]
     return result
+
+
+def is_uncertain(play: Play, records) -> bool:
+    """Van deze artiest is een nummerlijst nog onbekend, dus misschien klopt het wel."""
+    return any(
+        not record.songs and is_same_artist(play.artist, record.artists)
+        for record in records
+    )
 
 
 def split_sittings(plays: list[Play]) -> list[list[Play]]:
@@ -60,7 +74,7 @@ def find_options(play: Play, records) -> dict[tuple, tuple]:
     options: dict[tuple, tuple] = {}
     wanted = album_key(play.album, play.artist)
     for record in records:
-        if not (is_same_artist(play.artist, record.artists) or is_various(record.artists)):
+        if not (is_similar_artist(play.artist, record.artists) or is_various(record.artists)):
             continue
         key = album_key(record.title, record.artist)
         same_name = key == wanted or (
@@ -116,17 +130,16 @@ def choose(choices: list[dict]) -> list:
 
 def fill_gaps(sitting: list[Play], chosen: list) -> None:
     """
-    Een nummer dat op geen plaat te vinden is, maar tussen twee nummers van
-    dezelfde plaat klonk, hoort daar ook bij als de artiest klopt.
+    Een nummer dat op geen plaat te vinden is, maar wel van dezelfde artiest als de
+    plaat ervoor of erna, hoort daarbij: de titel staat dan anders op Discogs.
     """
+    matched = list(chosen)
     for index, play in enumerate(sitting):
-        if chosen[index] is not None:
+        if matched[index] is not None:
             continue
-        before = next((r for r in reversed(chosen[:index]) if r is not None), None)
-        after = next((r for r in chosen[index + 1:] if r is not None), None)
-        if (
-            before is not None and after is not None
-            and album_key(before.title, before.artist) == album_key(after.title, after.artist)
-            and is_same_artist(play.artist, before.artists)
-        ):
-            chosen[index] = before
+        before = next((r for r in reversed(matched[:index]) if r is not None), None)
+        after = next((r for r in matched[index + 1:] if r is not None), None)
+        for record in (before, after):
+            if record is not None and is_same_artist(play.artist, record.artists):
+                chosen[index] = record
+                break

@@ -30,9 +30,11 @@ class Play:
     # De plaat uit de eigen collectie. Wordt niet bewaard maar steeds opnieuw
     # bepaald (history/collection.py), zodat oude nummers mee verbeteren.
     record: Any = None
+    # Zo ook: een plaat die niet in de collectie staat, telt niet mee.
+    counts: bool = True
 
 
-COLUMNS = tuple(name for name in Play.__dataclass_fields__ if name != "record")
+COLUMNS = tuple(name for name in Play.__dataclass_fields__ if name not in ("record", "counts"))
 
 
 class HistoryStore:

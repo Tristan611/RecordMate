@@ -88,6 +88,14 @@ class RecordMateTest(unittest.IsolatedAsyncioTestCase):
         await self.play(song("A"), 5.5)
         self.display.show_playing.assert_called_once()
 
+    async def test_own_record_replaces_compilation(self):
+        record = object()
+        self.app.now_playing.find = lambda track: record
+        track = song("A")
+        await self.play(track, 5.5)
+        await self.app.own_record_task
+        self.display.show_own_record.assert_called_once_with(track, record)
+
     async def test_position_counts_from_start_of_sample(self):
         await self.play("stil", 10)
         await self.play(song("A"), 6)

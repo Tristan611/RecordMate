@@ -49,23 +49,34 @@ def report(plays: list[Play], records, day=None) -> str:
         return "Er is nog niets bewaard."
     day = day or day_of(plays[-1])
     groups: dict[tuple, list[Play]] = {}
+    skipped = []
     for play in assign_records(plays, records):
-        if day_of(play) == day:
+        if day_of(play) != day:
+            continue
+        if not play.counts:
+            skipped.append(play)
+        else:
             groups.setdefault(album_key(*name_of(play)), []).append(play)
-    lines = [f"{day:%d-%m-%Y}: {len(groups)} platen"]
+    lines = [f"{day:%d-%m-%Y}: {len(groups)} {'plaat' if len(groups) == 1 else 'platen'}"]
     for number, songs in enumerate(groups.values(), 1):
         title, artist = name_of(songs[0])
         start, end = (
             f"{datetime.fromtimestamp(moment):%H:%M}"
             for moment in (songs[0].started_at, songs[-1].ended_at)
         )
-        owned = "" if songs[0].record is not None else "  [niet in je collectie gevonden]"
+        owned = "" if songs[0].record is not None else "  [nog niet zeker]"
         lines += ["", f"{number}. {title} - {artist} ({start}-{end}){owned}"]
         for song in songs:
             other = album_key(song.album, song.artist) != album_key(title, artist)
             lines.append(f"   {song.title}" + (
                 f"  (Shazam: {song.album or 'geen album'})" if other else ""
             ))
+    if skipped:
+        lines += ["", "Telt niet mee, want niet gevonden in je Discogs-collectie:"]
+        lines += [
+            f"   {play.title} - {play.artist}  (Shazam: {play.album or 'geen album'})"
+            for play in skipped
+        ]
     return "\n".join(lines)
 
 

@@ -5,6 +5,7 @@ from time import monotonic
 from audio.listener import CHUNK_SECONDS, AudioError, AudioListener, Chunk, to_wav
 from core.state import State
 from core.state_manager import StateManager
+from history.now_playing import NowPlaying
 from history.recorder import HistoryRecorder
 from discogs.library import DiscogsLibrary
 from discogs.side_guide import Phase, SideGuide
@@ -65,6 +66,8 @@ class RecordMate:
         )
         self.display.follow_library(self.library)
         self.history.use_library(self.library)
+        self.now_playing = NowPlaying(self.library)
+        self.own_record_task: asyncio.Task | None = None
         self.side_guide = SideGuide(
             self.library,
             lambda phase, end: self.events.emit(Events.SIDE_CHANGED, phase, end),
@@ -359,12 +362,23 @@ class RecordMate:
             self.current_track = track
             self.events.emit(Events.TRACK_CHANGED, track)
             self.state.set(State.PLAYING)
+            self.own_record_task = asyncio.create_task(self.show_own_record(track))
 
         self.history.heard(track)
         self.side_guide.heard(track)
 
         # Zelfde nummer: Spotify wordt alleen bijgestuurd.
         self.spotify_sync.follow(track)
+
+    async def show_own_record(self, track) -> None:
+        """Shazam noemt vaak een verzamelalbum; toon liever de plaat die er ligt."""
+        try:
+            record = await asyncio.to_thread(self.now_playing.find, track)
+        except Exception as error:
+            print(f"[DISCOGS] Eigen plaat niet gevonden ({type(error).__name__}).")
+            return
+        if record is not None and self.current_track is track:
+            self.display.show_own_record(track, record)
 
     async def listen(self) -> None:
         try:

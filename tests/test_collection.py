@@ -6,8 +6,9 @@ from types import SimpleNamespace
 from discogs.library import DiscogsLibrary
 from discogs.sides import Record, Song
 from history.collection import assign_records
+from history.now_playing import NowPlaying
 from history.recorder import HistoryRecorder
-from history.stats import count_albums
+from history.stats import count_albums, summarize
 from history.store import HistoryStore, Play
 
 START = datetime(2026, 12, 29, 19, 30).timestamp()
@@ -70,17 +71,28 @@ def test_andere_plaat_erna_wordt_niet_meegetrokken():
     assert titles(plays, STREET, RUMOURS) == ["52nd Street"] * 2 + ["Rumours"]
 
 
-def test_niet_in_de_collectie_houdt_het_album_van_shazam():
-    plays = played("Thriller", artist="Michael Jackson", album="Thriller")
-    assert titles(plays, STREET) == [None]
-    assert count_albums(assign_records(plays, [STREET]))[0].title == "Thriller"
+def test_niet_in_de_collectie_telt_niet_tot_de_plaat_erbij_komt():
+    plays = [*played("Thriller", artist="Michael Jackson", album="Thriller"),
+             *played("Big Shot", "Honesty", start=START + 300)]
+    stats = summarize(assign_records(plays, [STREET]))
+    assert [album.title for album in stats.albums] == ["52nd Street"]
+    assert (stats.songs, stats.artists) == (2, [("Billy Joel", 2)])
+    new = plate(8, "Thriller", "Michael Jackson", "Thriller")
+    assert summarize(assign_records(plays, [STREET, new])).songs == 3
 
 
-def test_onbekende_titel_tussen_twee_nummers_van_de_plaat_hoort_erbij():
-    assert titles(played("Big Shot", "Half a Mile Away (Demo)", "My Life"), STREET) == [
+def test_zonder_complete_collectie_verdwijnt_er_niets():
+    plays = played("Honesty", album="The Essential")
+    assert summarize(assign_records(plays, [])).songs == 1
+    bare = Record(1, "52nd Street", ("Billy Joel",))
+    assert summarize(assign_records(plays, [bare])).albums[0].title == "The Essential"
+
+
+def test_onbekende_titel_van_dezelfde_artiest_hoort_bij_de_plaat():
+    assert titles(played("Big Shot", "Heel anders geschreven", "My Life"), STREET) == [
         "52nd Street"] * 3
-    # Aan het eind is dat een gok, dus dan niet.
-    assert titles(played("Big Shot", "Onbekend"), STREET) == ["52nd Street", None]
+    plays = [*played("Big Shot"), *played("Intro", artist="Ander", start=START + 240)]
+    assert titles(plays, STREET) == ["52nd Street", None]
 
 
 def test_zonder_nummerlijst_telt_de_albumnaam():
@@ -139,8 +151,18 @@ def test_overzicht_leest_alleen(tmp_path):
         store.add(play)
     before = store.path.read_bytes()
     text = script.report(script.read_plays(store.path), [STREET])
-    assert "29-12-2026: 2 platen" in text
+    assert "29-12-2026: 1 plaat" in text
     assert "1. 52nd Street - Billy Joel (19:30-19:33)" in text
     assert "Big Shot  (Shazam: Greatest Hits)" in text
-    assert "niet in je collectie" in text
+    assert "Dreams - Ander  (Shazam: B)" in text.split("Telt niet mee")[1]
     assert store.path.read_bytes() == before
+
+
+def test_wat_nu_speelt_volgt_de_plaat_die_er_ligt():
+    now = NowPlaying(SimpleNamespace(saved_records=lambda: [STREET, HITS]), clock=lambda: START)
+
+    def find(title):
+        return now.find(SimpleNamespace(title=title, artist="Billy Joel", album="Greatest Hits"))
+
+    assert find("Zanzibar") is STREET
+    assert find("My Life") is STREET
