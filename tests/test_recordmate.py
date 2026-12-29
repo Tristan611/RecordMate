@@ -39,6 +39,7 @@ class RecordMateTest(unittest.IsolatedAsyncioTestCase):
         self.app.weather_manager.get_weather.return_value = None
 
         self.spotify = MagicMock()
+        self.spotify.already_plays.return_value = False
         self.app.spotify_sync = SpotifySync(self.spotify)
 
         self.now = 0.0
@@ -61,6 +62,10 @@ class RecordMateTest(unittest.IsolatedAsyncioTestCase):
     async def settle(self):
         for _ in range(5):
             await asyncio.sleep(0)
+        if self.app.spotify_sync.check:
+            await self.app.spotify_sync.check
+            for _ in range(5):
+                await asyncio.sleep(0)
         if self.app.spotify_sync.task:
             await self.app.spotify_sync.task
 
@@ -101,6 +106,40 @@ class RecordMateTest(unittest.IsolatedAsyncioTestCase):
         await self.play(song("A"), 6)
         track = self.spotify.play.call_args.args[0]
         self.assertEqual(track.recorded_at, 10.0)
+
+    async def test_music_from_spotify_itself_is_not_a_record(self):
+        self.spotify.already_plays.return_value = True
+        await self.play(song("A"), 30)
+        await self.play(song("B"), 30)
+
+        self.display.show_playing.assert_not_called()
+        self.app.history.heard.assert_not_called()
+        self.spotify.play.assert_not_called()
+
+        # Daarna gaat er wel een plaat op.
+        await self.play("stil", 5)
+        self.spotify.already_plays.return_value = False
+        await self.play(song("C"), 6)
+        self.display.show_playing.assert_called_once()
+
+    async def test_song_change_on_spotify_is_not_a_record(self):
+        self.spotify.already_plays.side_effect = (
+            [True, False] + [True] * 20
+        )
+        await self.play(song("A"), 40)
+        self.display.show_playing.assert_not_called()
+
+    async def test_switching_from_spotify_to_record_without_pause(self):
+        self.spotify.already_plays.return_value = True
+        await self.play(song("A"), 20)
+        self.spotify.already_plays.return_value = False
+        await self.play(song("B"), 20)
+        self.assertEqual(self.app.current_track.title, "B")
+
+    async def test_unreachable_spotify_does_not_hide_the_record(self):
+        self.spotify.already_plays.side_effect = OSError("geen internet")
+        await self.play(song("A"), 6)
+        self.display.show_playing.assert_called_once()
 
     async def test_soft_intro_counts_as_music(self):
         await self.play("stil", 3)

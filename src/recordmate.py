@@ -82,6 +82,9 @@ class RecordMate:
         self.heard_seconds = 0.0
         self.silent_seconds = 0.0
         self.next_attempt_at = self.FIRST_SAMPLE_SECONDS
+        # Het geluid komt van Spotify (bijvoorbeeld via de tv), niet van een plaat.
+        self.hears_spotify = False
+        self.doubts_spotify = False
 
         self.attempts: set[asyncio.Task] = set()
         # Antwoorden over ouder geluid dan dit zijn achterhaald.
@@ -246,6 +249,8 @@ class RecordMate:
 
         if self.current_track is not None:
             self.state.set(State.PLAYING)
+        elif self.hears_spotify:
+            self.state.set(State.IDLE)
         elif self.attempts:
             self.state.set(State.RECOGNIZING)
         else:
@@ -276,6 +281,7 @@ class RecordMate:
 
         # Steeds opnieuw, zodat een mislukte pauze van Spotify wordt herhaald.
         if self.silent_seconds % self.STOP_SECONDS == 0:
+            self.hears_spotify = False
             self.cancel_attempts()
             self.clear_current_track(
                 chunk.ended_at - self.silent_seconds, silent=True
@@ -344,10 +350,35 @@ class RecordMate:
                 self.schedule_attempt(self.SLOW_RETRY_SECONDS)
             return
 
-        print(f"[SHAZAM] Match {summary}: {track.artist} - {track.title}")
+        skew = "onbekend" if track.time_skew is None else f"{track.time_skew:+.3%}"
+        print(
+            f"[SHAZAM] Match {summary}: {track.artist} - {track.title}, "
+            f"snelheid {skew}"
+        )
 
         self.no_match_count = 0
         track.recorded_at = ended_at - duration
+
+        is_spotify = await self.spotify_sync.is_source(track)
+        if ended_at < self.newest_result_at:
+            return
+
+        # Net na een nummerwissel hoort Shazam nog het vorige nummer. Geloof
+        # daarom pas na twee keer dat het geluid niet meer van Spotify komt.
+        self.doubts_spotify = (
+            self.hears_spotify and not is_spotify and not self.doubts_spotify
+        )
+        self.hears_spotify = is_spotify or self.doubts_spotify
+
+        if self.hears_spotify:
+            print("[SPOTIFY] Speelt dit zelf al, dus geen plaat.")
+            self.clear_current_track(monotonic(), silent=False)
+            self.schedule_attempt(
+                self.RETRY_SECONDS if self.doubts_spotify
+                else self.RECHECK_SECONDS
+            )
+            return
+
         self.on_match(track, confident=duration >= self.SAMPLE_SECONDS)
 
     def on_match(self, track, confident: bool) -> None:
