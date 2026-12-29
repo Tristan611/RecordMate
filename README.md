@@ -92,7 +92,7 @@ RecordMate bewaart welke nummers je draait in `~/.local/share/recordmate/geschie
 
 Een nummer telt mee zodra het twee keer herkend is of twintig seconden in beeld stond. Nummers van dezelfde plaat achter elkaar zijn samen één draaibeurt.
 
-Staat het nummer op een plaat uit je Discogs-collectie, dan telt die plaat, ook als Shazam een verzamelalbum noemt. Staat het op meer platen, dan kijkt RecordMate wat het best past bij de nummers ervoor en erna. Een nummer dat op geen van je platen staat, telt niet mee; vaak is dat een verkeerd herkende intro. Zet een nieuwe plaat dus op Discogs: binnen een dag telt alles wat je er al van draaide alsnog mee.
+Staat het nummer op een plaat uit je Discogs-collectie, dan telt die plaat, ook als Shazam een verzamelalbum noemt. Staat het op meer platen, dan kijkt RecordMate wat het best past bij de nummers ervoor en erna. Een nummer dat op geen van je platen staat, telt niet mee; vaak is dat een verkeerd herkende intro. Zet een nieuwe plaat dus op Discogs: binnen een uur telt alles wat je er al van draaide alsnog mee.
 
 Wat Shazam noemde blijft bewaard en de plaat wordt steeds opnieuw bepaald, dus oude nummers worden vanzelf mee verbeterd.
 
