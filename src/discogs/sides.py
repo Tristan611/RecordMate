@@ -4,6 +4,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from enum import Enum
+from functools import lru_cache
 from itertools import groupby
 
 POSITION = re.compile(
@@ -42,6 +43,8 @@ class Record:
     artists: tuple[str, ...]
     sides: tuple[Side, ...] = ()
     cover_url: str = ""
+    # Alle nummers op volgorde, ook als de kantindeling onduidelijk is.
+    songs: tuple[Song, ...] = ()
 
     @property
     def artist(self) -> str:
@@ -109,6 +112,7 @@ def _is_back(label: str, following: str) -> bool:
     return ord(label[0]) % 2 == 1 and ord(following[0]) == ord(label[0]) + 1
 
 
+@lru_cache(maxsize=20000)
 def words(text: str) -> str:
     text = unicodedata.normalize("NFKD", text.casefold())
     text = "".join(char for char in text if not unicodedata.combining(char))
@@ -158,6 +162,23 @@ def find_on_record(record: Record, title: str, artist: str) -> list[Placement]:
     return []
 
 
+def find_song(record: Record, title: str, artist: str) -> tuple[int, bool] | None:
+    """De plek van een nummer op de plaat, en of de titel precies klopt."""
+    by_record_artist = is_same_artist(artist, record.artists)
+    for simplify in (_exact_title, _loose_title):
+        wanted = simplify(title)
+        for index, song in enumerate(record.songs):
+            if wanted and simplify(song.title) == wanted and (
+                by_record_artist or is_same_artist(artist, song.artists)
+            ):
+                return index, simplify is _exact_title
+    return None
+
+
+def parse_songs(tracklist: list[dict]) -> tuple[Song, ...]:
+    return tuple(_song(item) for item in _songs(tracklist))
+
+
 def parse_sides(tracklist: list[dict]) -> tuple[Side, ...]:
     """Geeft niets terug als de indeling onduidelijk is: liever geen seintje."""
     placed = []
@@ -165,18 +186,21 @@ def parse_sides(tracklist: list[dict]) -> tuple[Side, ...]:
         position = (item.get("position") or "").strip()
         match = POSITION.fullmatch(position)
         if match:
-            song = Song(
-                item.get("title") or "",
-                tuple(artist["name"] for artist in item.get("artists") or []),
-                _seconds(item.get("duration") or ""),
-            )
-            placed.append(((match["disc"], match["side"]), song))
+            placed.append(((match["disc"], match["side"]), _song(item)))
         elif not position or not OTHER_MEDIUM.fullmatch(position):
             return ()
 
     return tuple(
         Side(label, tuple(song for _, song in group))
         for (_, label), group in groupby(placed, key=lambda entry: entry[0])
+    )
+
+
+def _song(item: dict) -> Song:
+    return Song(
+        item.get("title") or "",
+        tuple(artist["name"] for artist in item.get("artists") or []),
+        _seconds(item.get("duration") or ""),
     )
 
 

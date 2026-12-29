@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import datetime
 from types import SimpleNamespace
 
@@ -90,3 +91,15 @@ def test_geen_parel_in_de_nacht(display):  # noqa: F811
     display.idle_page.set_night(True)
     display.idle_page.show_gem(Gem("Stoffig", "Ander", QImage()))
     assert display.idle_page.gem is None
+
+
+def test_hoes_van_eigen_plaat_komt_van_discogs(display, monkeypatch):  # noqa: F811
+    monkeypatch.setattr("display.stats_page.download_cover", lambda record: picture("red"))
+    page = display.stats_page
+    record = Record(7, "52nd Street", ("Billy Joel",), cover_url="https://example.invalid/a")
+    page.set_plays([replace(played(NOW, "Greatest Hits", artist="Billy Joel"), record=record)])
+    page.grab()
+    assert page.stats.albums[0].title == "52nd Street"
+    QTest.qWait(200)
+    page.grab()
+    assert not page.missing_cover

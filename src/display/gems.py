@@ -6,11 +6,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from types import SimpleNamespace
 
-import requests
 from PySide6.QtCore import QObject, QThreadPool, Signal
 from PySide6.QtGui import QImage
 
 from discogs.sides import Record
+from display.discogs_cover import download_cover
 from history.stats import FORGOTTEN_AFTER, Album, album_key, count_albums, forgotten
 
 
@@ -48,7 +48,6 @@ class GemFinder(QObject):
     found = Signal(object)
 
     REMEMBER = 12
-    TIMEOUT_SECONDS = 15
 
     def __init__(self, covers, current_time, parent=None):
         super().__init__(parent)
@@ -98,12 +97,7 @@ class GemFinder(QObject):
                 data = self.covers.read(SimpleNamespace(artist=artist, album=album))
                 if data:
                     return data
-            return b""
-        url = choice.cover_url
-        if not url.startswith("https://"):
-            return b""
-        response = requests.get(
-            url, headers={"User-Agent": "RecordMate/1.0"}, timeout=self.TIMEOUT_SECONDS
-        )
-        response.raise_for_status()
-        return response.content
+            choice = choice.record
+            if choice is None:
+                return b""
+        return download_cover(choice)

@@ -92,6 +92,10 @@ RecordMate bewaart welke nummers je draait in `~/.local/share/recordmate/geschie
 
 Een nummer telt mee zodra het twee keer herkend is of twintig seconden in beeld stond. Nummers van dezelfde plaat achter elkaar zijn samen één draaibeurt.
 
+Staat het nummer op een plaat uit je Discogs-collectie, dan telt die plaat, ook als Shazam een verzamelalbum noemt. Staat het op meer platen, dan kijkt RecordMate wat het best past bij de nummers ervoor en erna. Wat Shazam noemde blijft bewaard en de plaat wordt steeds opnieuw bepaald, dus oude nummers worden vanzelf mee verbeterd.
+
+Welke platen je op een dag draaide, zie je met `python scripts/gedraaid.py`. Dat leest alleen en verandert niets.
+
 ## Sleutels en versiebeheer
 
 - Sleutels staan alleen in `.env`, de Spotify-login alleen in `.spotify_cache`. Beide worden door Git genegeerd, net als opnames en logboeken.

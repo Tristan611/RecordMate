@@ -64,6 +64,7 @@ class RecordMate:
             os.getenv("DISCOGS_TOKEN", "").strip(),
         )
         self.display.follow_library(self.library)
+        self.history.use_library(self.library)
         self.side_guide = SideGuide(
             self.library,
             lambda phase, end: self.events.emit(Events.SIDE_CHANGED, phase, end),

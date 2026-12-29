@@ -12,6 +12,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 DEFAULT_PATH = Path.home() / ".local" / "share" / "recordmate" / "geschiedenis.db"
 
@@ -26,9 +27,12 @@ class Play:
     genre: str = ""
     isrc: str = ""
     apple_album_id: str = ""
+    # De plaat uit de eigen collectie. Wordt niet bewaard maar steeds opnieuw
+    # bepaald (history/collection.py), zodat oude nummers mee verbeteren.
+    record: Any = None
 
 
-COLUMNS = tuple(Play.__dataclass_fields__)
+COLUMNS = tuple(name for name in Play.__dataclass_fields__ if name != "record")
 
 
 class HistoryStore:

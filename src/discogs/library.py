@@ -16,6 +16,7 @@ from discogs.sides import (
     is_same_artist,
     is_various,
     parse_sides,
+    parse_songs,
 )
 
 
@@ -41,6 +42,8 @@ class DiscogsLibrary:
         # Release-id met titel en artiesten; None zolang er nog niets is.
         self.collection: dict[int, dict] | None = None
         self.records: dict[int, Record] = {}
+        # Wordt aangeroepen als de collectie en alle nummerlijsten er zijn.
+        self.on_update = None
 
     # --- opzoeken ---------------------------------------------------------
 
@@ -79,6 +82,28 @@ class DiscogsLibrary:
                 for key, info in (self.collection or {}).items()
             ]
 
+    def saved_records(self) -> list[Record]:
+        """
+        Als all_records, met nummers voor zover hun lijst al bewaard is. Leest
+        alleen van schijf. Dezelfde plaat blijft hetzelfde object.
+        """
+        with self.lock:
+            if self.collection is None:
+                self._read_collection()
+            records = []
+            for key, info in (self.collection or {}).items():
+                if key not in self.records:
+                    tracklist = self._read(self._release_path(key))
+                    if tracklist is None:
+                        records.append(Record(
+                            key, info["title"], tuple(info["artists"]),
+                            cover_url=info["cover_url"],
+                        ))
+                        continue
+                    self._keep(key, tracklist)
+                records.append(self.records[key])
+            return records
+
     def _record(self, release_id: int) -> Record:
         if release_id not in self.records:
             tracklist = self._read(self._release_path(release_id))
@@ -87,12 +112,15 @@ class DiscogsLibrary:
                     tracklist = self._download_tracklist(release_id)
                 except (requests.RequestException, ValueError) as error:
                     raise LookupIncomplete(type(error).__name__) from error
-            info = self.collection[release_id]
-            self.records[release_id] = Record(
-                release_id, info["title"], tuple(info["artists"]), parse_sides(tracklist),
-                info["cover_url"],
-            )
+            self._keep(release_id, tracklist)
         return self.records[release_id]
+
+    def _keep(self, release_id: int, tracklist: list[dict]) -> None:
+        info = self.collection[release_id]
+        self.records[release_id] = Record(
+            release_id, info["title"], tuple(info["artists"]), parse_sides(tracklist),
+            info["cover_url"], parse_songs(tracklist),
+        )
 
     # --- bijhouden --------------------------------------------------------
 
@@ -129,6 +157,8 @@ class DiscogsLibrary:
             f"[DISCOGS] {len(self.collection)} platen klaar, {len(missing)} nieuw "
             f"opgehaald, {usable} met kantindeling."
         )
+        if self.on_update is not None:
+            self.on_update()
 
     def _count_usable(self) -> int:
         with self.lock:
