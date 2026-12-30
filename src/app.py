@@ -1,6 +1,7 @@
 import asyncio
 import os
 import sys
+import traceback
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication
@@ -61,4 +62,17 @@ if __name__ == "__main__":
 
     with loop:
         main_task = loop.create_task(main())
+        # Loopt de app vast op een fout, stop dan echt. Anders blijft een dood
+        # scherm staan en start start_recordmate.sh RecordMate niet opnieuw.
+        main_task.add_done_callback(lambda _: loop.stop())
         loop.run_forever()
+        crashed = (
+            main_task.done()
+            and not main_task.cancelled()
+            and main_task.exception() is not None
+        )
+        if crashed:
+            traceback.print_exception(main_task.exception())
+
+    if crashed:
+        sys.exit(1)

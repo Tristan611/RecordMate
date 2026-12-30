@@ -170,6 +170,8 @@ class StatsPage(SidePage):
             data = download_cover(record)
         except requests.RequestException as error:
             print(f"[DISPLAY] Hoes van Discogs mislukt ({type(error).__name__}).")
+            # Bij de volgende keer openen opnieuw proberen.
+            self.requested.discard(record.id)
             return
         if data:
             artist, album = discogs_cover_name(record)

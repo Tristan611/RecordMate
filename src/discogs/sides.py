@@ -163,6 +163,7 @@ def find_on_record(record: Record, title: str, artist: str) -> list[Placement]:
     return []
 
 
+@lru_cache(maxsize=65536)
 def is_similar_artist(heard: str, names: tuple[str, ...]) -> bool:
     """
     Ook "P!nk" en "Pink", of "Hall & Oates" en "Daryl Hall & John Oates". Alleen

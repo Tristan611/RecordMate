@@ -1,7 +1,29 @@
-from spotipy.oauth2 import SpotifyOAuth
+import requests
 import spotipy
+from requests.adapters import HTTPAdapter
+from spotipy.oauth2 import SpotifyOAuth
+from urllib3.util import Retry
 
 from core.config import Config
+
+
+def make_session() -> requests.Session:
+    """
+    Probeert een storing bij Spotify kort opnieuw. Bij te veel aanvragen (429)
+    wacht spotipy zelf zo lang als Spotify vraagt, soms uren, en hangt dan alles.
+    Hier geeft dat meteen een fout; de volgende herkenning probeert het opnieuw.
+    """
+    session = requests.Session()
+    session.mount("https://", HTTPAdapter(max_retries=Retry(
+        total=3,
+        connect=None,
+        read=False,
+        allowed_methods={"GET", "POST", "PUT", "DELETE"},
+        backoff_factor=0.3,
+        status_forcelist=(500, 502, 503, 504),
+        respect_retry_after_header=False,
+    )))
+    return session
 
 
 class SpotifyAuth:
@@ -31,4 +53,6 @@ class SpotifyAuth:
             open_browser=True
         )
 
-        return spotipy.Spotify(auth_manager=auth_manager)
+        return spotipy.Spotify(
+            auth_manager=auth_manager, requests_session=make_session()
+        )
