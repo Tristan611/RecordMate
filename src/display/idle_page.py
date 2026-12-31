@@ -208,7 +208,8 @@ class IdlePage(QWidget):
         if self.gem is not None:
             self.gem = None
             self.fade_to(self.render_vinyl_panel())
-            # Staan er eigen foto's, dan gaan die weer verder.
+            # Staan er eigen foto's, dan gaan die weer verder. Ook als het er maar één is.
+            self.last_photo = None
             self.next_photo()
         elif not self.night:
             self.gem_wanted.emit()
