@@ -124,6 +124,7 @@ class CoverLoader(QObject):
         self.network.finished.connect(self.on_finished)
         self.request_id = 0
         self.track = None
+        self.last_resort = ""
         self.shown = ""
         self.waiting = 0
         self.backup_started = False
@@ -136,9 +137,11 @@ class CoverLoader(QObject):
         self.backup.setInterval(self.BACKUP_AFTER_MS)
         self.backup.timeout.connect(self.start_backup)
 
-    def load(self, track) -> None:
+    def load(self, track, last_resort: str = "") -> None:
+        """last_resort is een hoes voor als Shazam en Apple allebei niets hebben."""
         self.cancel()
         self.track = track
+        self.last_resort = last_resort
         saved = self.store.read(track)
         if not (saved and self.show(saved, "bewaard")):
             self.begin()
@@ -218,6 +221,8 @@ class CoverLoader(QObject):
             found = "" if self.shown else self.find(data)
             if found:
                 self.get(QUrl(sharp_url(found)), "apple")
+            elif not self.shown and self.last_resort.startswith("https://"):
+                self.get(QUrl(self.last_resort), "discogs")
         elif data and (not self.shown or (self.shown, kind) == ("shazam", "scherp")):
             if self.show(data, kind):
                 self.store.write(self.track, data)

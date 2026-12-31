@@ -3,15 +3,17 @@
 from datetime import datetime
 from types import SimpleNamespace
 
-from PySide6.QtCore import QBuffer, QByteArray, QPointF, QRectF, QSize, Qt, Signal
+import requests
+from PySide6.QtCore import QBuffer, QByteArray, QPointF, QRectF, QSize, Qt, QThreadPool, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImageReader, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QButtonGroup, QPushButton
 
 from display import theme
+from display.discogs_cover import download_cover
 from display.idle_page import MONTHS
 from display.side_page import SidePage
 from display.vinyl import SHADOW, render_disc, render_label
-from history.stats import Album, Stats, since, summarize
+from history.stats import Album, Stats, discogs_cover_name, since, summarize
 
 MIDDLE = Qt.AlignmentFlag.AlignVCenter
 
@@ -36,6 +38,7 @@ class StatsPage(SidePage):
     SHOWN = 5
 
     plays_changed = Signal(list)
+    cover_saved = Signal()
 
     def __init__(self, covers, current_time):
         super().__init__()
@@ -65,6 +68,8 @@ class StatsPage(SidePage):
             self.buttons[period] = button
         self.buttons[self.period].setChecked(True)
         self.plays_changed.connect(self.set_plays)
+        self.cover_saved.connect(self.refresh)
+        self.requested: set[int] = set()
 
     # --- inhoud -----------------------------------------------------------
 
@@ -153,7 +158,23 @@ class StatsPage(SidePage):
             self.thumbs[key] = QPixmap.fromImage(image)
             return self.thumbs[key]
         self.missing_cover = True
+        record = album.record
+        if record is not None and record.id not in self.requested:
+            self.requested.add(record.id)
+            QThreadPool.globalInstance().start(lambda: self.fetch_cover(record))
         return None
+
+    def fetch_cover(self, record) -> None:
+        """Haalt een ontbrekende hoes één keer op en bewaart hem op de Pi."""
+        try:
+            data = download_cover(record)
+        except requests.RequestException as error:
+            print(f"[DISPLAY] Hoes van Discogs mislukt ({type(error).__name__}).")
+            return
+        if data:
+            artist, album = discogs_cover_name(record)
+            self.covers.write(SimpleNamespace(artist=artist, album=album), data)
+            self.cover_saved.emit()
 
     def text(self, painter, rect, text, size, weight, color, sizes=(),
              align=Qt.AlignmentFlag.AlignLeft) -> None:

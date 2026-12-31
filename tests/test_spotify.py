@@ -197,6 +197,42 @@ class SpotifyManagerTest(unittest.TestCase):
         self.spotify.current_playback = lambda: playback
         self.assertTrue(self.manager.pause())
 
+    def play_on_tv(self, name="Nummer", artist="Artiest", isrc=None):
+        self.spotify.start_playback("tv", ["uri:tv"], 0)
+        self.spotify.starts.clear()
+        playback = self.spotify.current_playback()
+        playback["item"] = {
+            "uri": "uri:tv", "name": name, "artists": [{"name": artist}],
+            "external_ids": {"isrc": isrc} if isrc else {},
+        }
+        self.spotify.current_playback = lambda: playback
+
+    def test_hears_that_spotify_itself_is_the_source(self):
+        heard = self.heard(60)
+        self.assertFalse(self.manager.already_plays(heard))
+
+        for item in (
+            {"name": "Nummer - Remastered 2011"},
+            {"name": "Nummer (Live)"},
+            {"name": "Heel anders", "isrc": "ISRC1"},
+        ):
+            self.play_on_tv(**item)
+            self.assertTrue(self.manager.already_plays(heard), item)
+
+        self.play_on_tv(name="Ander nummer")
+        self.assertFalse(self.manager.already_plays(heard))
+
+    def test_own_playback_is_not_the_source(self):
+        self.manager.play(self.heard(60))
+        self.assertFalse(self.manager.already_plays(self.heard(60)))
+
+    def test_does_not_interrupt_someone_elses_music(self):
+        self.play_on_tv(name="Ander nummer")
+        with self.assertRaisesRegex(NotPlayable, "speelt al iets anders"):
+            self.manager.play(self.heard(60))
+        self.assertEqual(self.spotify.starts, [])
+        self.assertFalse(self.manager.pause())
+
     def test_says_why_it_cannot_play(self):
         self.spotify.devices = lambda: {"devices": []}
         with self.assertRaisesRegex(NotPlayable, "geen apparaat"):

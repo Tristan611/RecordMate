@@ -16,6 +16,7 @@ from discogs.sides import (
     is_same_artist,
     is_various,
     parse_sides,
+    parse_songs,
 )
 
 
@@ -28,7 +29,7 @@ class DiscogsLibrary:
     HEADERS = {"User-Agent": "RecordMate/1.0 +https://github.com/Tristan611/RecordMate"}
     FOLDER = Path.home() / ".cache" / "recordmate" / "discogs"
 
-    COLLECTION_MAX_AGE_SECONDS = 24 * 3600
+    COLLECTION_MAX_AGE_SECONDS = 3600
     # Ruim onder de limiet, zodat ook de Record Picker nog bij Discogs kan.
     PAUSE_SECONDS = 3
     RETRY_SECONDS = 600
@@ -41,6 +42,8 @@ class DiscogsLibrary:
         # Release-id met titel en artiesten; None zolang er nog niets is.
         self.collection: dict[int, dict] | None = None
         self.records: dict[int, Record] = {}
+        # Wordt aangeroepen als de collectie en alle nummerlijsten er zijn.
+        self.on_update = None
 
     # --- opzoeken ---------------------------------------------------------
 
@@ -79,6 +82,28 @@ class DiscogsLibrary:
                 for key, info in (self.collection or {}).items()
             ]
 
+    def saved_records(self) -> list[Record]:
+        """
+        Als all_records, met nummers voor zover hun lijst al bewaard is. Leest
+        alleen van schijf. Dezelfde plaat blijft hetzelfde object.
+        """
+        with self.lock:
+            if self.collection is None:
+                self._read_collection()
+            records = []
+            for key, info in (self.collection or {}).items():
+                if key not in self.records:
+                    tracklist = self._read(self._release_path(key))
+                    if tracklist is None:
+                        records.append(Record(
+                            key, info["title"], tuple(info["artists"]),
+                            cover_url=info["cover_url"],
+                        ))
+                        continue
+                    self._keep(key, tracklist)
+                records.append(self.records[key])
+            return records
+
     def _record(self, release_id: int) -> Record:
         if release_id not in self.records:
             tracklist = self._read(self._release_path(release_id))
@@ -87,26 +112,32 @@ class DiscogsLibrary:
                     tracklist = self._download_tracklist(release_id)
                 except (requests.RequestException, ValueError) as error:
                     raise LookupIncomplete(type(error).__name__) from error
-            info = self.collection[release_id]
-            self.records[release_id] = Record(
-                release_id, info["title"], tuple(info["artists"]), parse_sides(tracklist),
-                info["cover_url"],
-            )
+            self._keep(release_id, tracklist)
         return self.records[release_id]
+
+    def _keep(self, release_id: int, tracklist: list[dict]) -> None:
+        info = self.collection[release_id]
+        self.records[release_id] = Record(
+            release_id, info["title"], tuple(info["artists"]), parse_sides(tracklist),
+            info["cover_url"], parse_songs(tracklist),
+        )
 
     # --- bijhouden --------------------------------------------------------
 
     async def keep_up_to_date(self) -> None:
-        """Haalt dagelijks de collectie op, en daarna rustig elke nummerlijst."""
+        """Haalt elk uur de collectie op, en daarna rustig elke nieuwe nummerlijst."""
         if not self.username:
             print("[DISCOGS] Geen DISCOGS_USERNAME in .env, dus geen seintje om te draaien.")
             return
         if not self.token:
             print("[DISCOGS] Zonder DISCOGS_TOKEN in .env geeft Discogs geen nummerlijsten.")
         while True:
-            pause = self.COLLECTION_MAX_AGE_SECONDS
             try:
                 await self._update()
+                # Na een herstart telt de leeftijd van de bewaarde lijst mee.
+                age = await asyncio.to_thread(self._age)
+                pause = min(max(60, self.COLLECTION_MAX_AGE_SECONDS - age),
+                            self.COLLECTION_MAX_AGE_SECONDS)
             except Exception as error:
                 status = getattr(getattr(error, "response", None), "status_code", "")
                 print(f"[DISCOGS] Bijwerken mislukt ({type(error).__name__} {status}), later opnieuw.")
@@ -129,15 +160,19 @@ class DiscogsLibrary:
             f"[DISCOGS] {len(self.collection)} platen klaar, {len(missing)} nieuw "
             f"opgehaald, {usable} met kantindeling."
         )
+        if self.on_update is not None:
+            self.on_update()
 
     def _count_usable(self) -> int:
         with self.lock:
             return sum(bool(self._record(release_id).sides) for release_id in self.collection)
 
-    def _is_fresh(self) -> bool:
+    def _age(self) -> float:
         with self.lock:
-            saved_at = self._read_collection()
-        return 0 <= time() - saved_at < self.COLLECTION_MAX_AGE_SECONDS
+            return time() - self._read_collection()
+
+    def _is_fresh(self) -> bool:
+        return 0 <= self._age() < self.COLLECTION_MAX_AGE_SECONDS
 
     def _download_collection(self) -> None:
         collection, page, pages = {}, 1, 1

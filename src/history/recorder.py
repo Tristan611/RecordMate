@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
 
+from history.collection import assign_records
 from history.store import HistoryStore, Play
 
 
@@ -33,6 +34,9 @@ class HistoryRecorder:
     def __init__(self, store: HistoryStore, clock=time.time):
         self.store = store
         self.on_change = None
+        self.library = None
+        self.records = []
+        self.known: dict = {}
         self.clock = clock
         self.recent: list[Heard] = []
         self.current: Heard | None = None
@@ -79,6 +83,15 @@ class HistoryRecorder:
         aanroep komt uit een andere thread, dus gebruik een Qt-signaal.
         """
         self.on_change = on_change
+        self.publish()
+
+    def use_library(self, library) -> None:
+        """Telt voortaan de platen uit de eigen Discogs-collectie."""
+        self.library = library
+        library.on_update = self.publish
+        self.publish()
+
+    def publish(self) -> None:
         self.write(lambda: None)
 
     def close(self) -> None:
@@ -99,6 +112,12 @@ class HistoryRecorder:
         if play_id is not None:
             self.store.set_end(play_id, ended_at)
 
+    def assign(self, plays: list[Play]) -> list[Play]:
+        records = self.library.saved_records()
+        if records != self.records:
+            self.records, self.known = records, {}
+        return assign_records(plays, records, self.known)
+
     def write(self, action, *values):
         return self.writer.submit(self.run, action, *values)
 
@@ -110,7 +129,10 @@ class HistoryRecorder:
             return None
         if self.on_change is not None:
             try:
-                self.on_change(self.store.plays())
+                plays = self.store.plays()
+                if self.library is not None:
+                    plays = self.assign(plays)
+                self.on_change(plays)
             except (OSError, sqlite3.Error) as error:
                 print(f"[HISTORY] Lezen mislukt ({type(error).__name__}: {error})")
         return result

@@ -5,6 +5,7 @@ import math
 import os
 import random
 import re
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote
@@ -29,6 +30,10 @@ class Record:
     large_cover_url: str = ""
     genre: str = ""
     year: int = 0
+
+
+# Na zoveel seconden eerst weer bij Discogs kijken of er platen bij zijn gekomen.
+COLLECTION_MAX_AGE = 600
 
 
 def load_collection(username: str, token: str) -> list[Record]:
@@ -93,6 +98,7 @@ class RecordPicker(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
         self.sound: PickerSound | None = None
         self.collection: list[Record] | None = None
+        self.checked_at = time.monotonic()
         self.winner: Record | None = None
         self.last_pick: Record | None = None
         self.golden = False
@@ -168,7 +174,7 @@ class RecordPicker(QWidget):
     def spin(self) -> None:
         self.stop_all()
         self.again.setEnabled(False)
-        if self.collection:
+        if self.collection and time.monotonic() - self.checked_at < COLLECTION_MAX_AGE:
             self.prepare_spin()
         elif self.loading_task is None or self.loading_task.done():
             self.loading_task = asyncio.create_task(self.fetch_collection())
@@ -184,7 +190,23 @@ class RecordPicker(QWidget):
         self.show_message("Je platen ophalen bij Discogs…")
         try:
             self.collection = await asyncio.to_thread(load_collection, username, token)
-        except requests.HTTPError as error:
+        except (requests.RequestException, KeyError, TypeError, ValueError) as error:
+            print(f"[PICKER] Collectie ophalen mislukt: {type(error).__name__}", flush=True)
+            # Lukt bijwerken niet, dan is de vorige lijst nog prima.
+            if not self.collection:
+                self.show_message(self.explain(error))
+        else:
+            if not self.collection:
+                self.show_message("Er staan geen vinylplaten in deze Discogs-collectie.")
+        self.checked_at = time.monotonic()
+        if self.collection and self.isVisible():
+            self.prepare_spin()
+        else:
+            self.again.setEnabled(True)
+
+    @staticmethod
+    def explain(error: Exception) -> str:
+        if isinstance(error, requests.HTTPError):
             status = error.response.status_code
             messages = {
                 401: "Discogs weigert de toegang. Controleer je token.",
@@ -192,16 +214,8 @@ class RecordPicker(QWidget):
                 404: "Discogs-gebruiker niet gevonden. Controleer je gebruikersnaam.",
                 429: "Discogs ontvangt te veel aanvragen. Probeer het zo opnieuw.",
             }
-            self.show_message(messages.get(status, f"Discogs gaf een fout terug ({status})."))
-        except (requests.RequestException, KeyError, TypeError, ValueError):
-            self.show_message("Je Discogs-collectie kon niet worden opgehaald.")
-        else:
-            if self.collection and self.isVisible():
-                self.prepare_spin()
-                return
-            if not self.collection:
-                self.show_message("Er staan geen vinylplaten in deze Discogs-collectie.")
-        self.again.setEnabled(True)
+            return messages.get(status, f"Discogs gaf een fout terug ({status}).")
+        return "Je Discogs-collectie kon niet worden opgehaald."
 
     def show_message(self, text: str) -> None:
         self.message = text

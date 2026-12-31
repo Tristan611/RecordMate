@@ -1,3 +1,4 @@
+import re
 from time import monotonic, sleep
 
 from core.config import Config
@@ -8,6 +9,24 @@ from spotify.search import SpotifySearch
 
 class NotPlayable(Exception):
     """Spotify kan dit nummer nu niet afspelen; de tekst zegt waarom."""
+
+
+def _short_title(title: str) -> str:
+    """Zonder toevoegingen zoals "(Remastered 2011)" of " - Live"."""
+    return re.split(r"\s+[(\[]|\s+-\s", title.casefold())[0].strip()
+
+
+def _is_same_song(recognized_track, item: dict) -> bool:
+    isrc = (item.get("external_ids") or {}).get("isrc")
+    if isrc and isrc == recognized_track.isrc:
+        return True
+
+    heard_artist = recognized_track.artist.casefold()
+    artists = [a["name"].casefold() for a in item.get("artists") or []]
+
+    return _short_title(item.get("name") or "") == _short_title(
+        recognized_track.title
+    ) and any(a in heard_artist or heard_artist in a for a in artists)
 
 
 class SpotifyManager:
@@ -46,12 +65,33 @@ class SpotifyManager:
         if self.logger:
             self.logger.info("Spotify connected.")
 
+    def already_plays(self, recognized_track) -> bool:
+        """
+        Speelt Spotify dit nummer al, zonder dat RecordMate het startte? Dan
+        komt het geluid van Spotify zelf (bijvoorbeeld via de tv) en niet van
+        de platenspeler.
+        """
+        playback = self.player.get_playback()
+        return self._is_someone_elses(playback) and _is_same_song(
+            recognized_track, playback.get("item") or {}
+        )
+
+    def _is_someone_elses(self, playback) -> bool:
+        return bool(
+            playback
+            and playback.get("is_playing")
+            and not self._is_ours(playback)
+        )
+
     def play(self, recognized_track) -> None:
         """Start het nummer waar de plaat is, of geeft NotPlayable."""
         if self.search is None or self.player is None:
             raise RuntimeError(
                 "SpotifyManager is niet gestart. Roep eerst start() aan."
             )
+
+        if self._is_someone_elses(self.player.get_playback()):
+            raise NotPlayable("Spotify speelt al iets anders")
 
         spotify_track = None
 

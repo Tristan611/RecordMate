@@ -5,6 +5,7 @@ from time import monotonic
 from audio.listener import CHUNK_SECONDS, AudioError, AudioListener, Chunk, to_wav
 from core.state import State
 from core.state_manager import StateManager
+from history.now_playing import NowPlaying
 from history.recorder import HistoryRecorder
 from discogs.library import DiscogsLibrary
 from discogs.side_guide import Phase, SideGuide
@@ -64,6 +65,9 @@ class RecordMate:
             os.getenv("DISCOGS_TOKEN", "").strip(),
         )
         self.display.follow_library(self.library)
+        self.history.use_library(self.library)
+        self.now_playing = NowPlaying(self.library)
+        self.own_record_task: asyncio.Task | None = None
         self.side_guide = SideGuide(
             self.library,
             lambda phase, end: self.events.emit(Events.SIDE_CHANGED, phase, end),
@@ -78,6 +82,9 @@ class RecordMate:
         self.heard_seconds = 0.0
         self.silent_seconds = 0.0
         self.next_attempt_at = self.FIRST_SAMPLE_SECONDS
+        # Het geluid komt van Spotify (bijvoorbeeld via de tv), niet van een plaat.
+        self.hears_spotify = False
+        self.doubts_spotify = False
 
         self.attempts: set[asyncio.Task] = set()
         # Antwoorden over ouder geluid dan dit zijn achterhaald.
@@ -242,6 +249,8 @@ class RecordMate:
 
         if self.current_track is not None:
             self.state.set(State.PLAYING)
+        elif self.hears_spotify:
+            self.state.set(State.IDLE)
         elif self.attempts:
             self.state.set(State.RECOGNIZING)
         else:
@@ -272,6 +281,7 @@ class RecordMate:
 
         # Steeds opnieuw, zodat een mislukte pauze van Spotify wordt herhaald.
         if self.silent_seconds % self.STOP_SECONDS == 0:
+            self.hears_spotify = False
             self.cancel_attempts()
             self.clear_current_track(
                 chunk.ended_at - self.silent_seconds, silent=True
@@ -340,10 +350,35 @@ class RecordMate:
                 self.schedule_attempt(self.SLOW_RETRY_SECONDS)
             return
 
-        print(f"[SHAZAM] Match {summary}: {track.artist} - {track.title}")
+        skew = "onbekend" if track.time_skew is None else f"{track.time_skew:+.3%}"
+        print(
+            f"[SHAZAM] Match {summary}: {track.artist} - {track.title}, "
+            f"snelheid {skew}"
+        )
 
         self.no_match_count = 0
         track.recorded_at = ended_at - duration
+
+        is_spotify = await self.spotify_sync.is_source(track)
+        if ended_at < self.newest_result_at:
+            return
+
+        # Net na een nummerwissel hoort Shazam nog het vorige nummer. Geloof
+        # daarom pas na twee keer dat het geluid niet meer van Spotify komt.
+        self.doubts_spotify = (
+            self.hears_spotify and not is_spotify and not self.doubts_spotify
+        )
+        self.hears_spotify = is_spotify or self.doubts_spotify
+
+        if self.hears_spotify:
+            print("[SPOTIFY] Speelt dit zelf al, dus geen plaat.")
+            self.clear_current_track(monotonic(), silent=False)
+            self.schedule_attempt(
+                self.RETRY_SECONDS if self.doubts_spotify
+                else self.RECHECK_SECONDS
+            )
+            return
+
         self.on_match(track, confident=duration >= self.SAMPLE_SECONDS)
 
     def on_match(self, track, confident: bool) -> None:
@@ -358,12 +393,23 @@ class RecordMate:
             self.current_track = track
             self.events.emit(Events.TRACK_CHANGED, track)
             self.state.set(State.PLAYING)
+            self.own_record_task = asyncio.create_task(self.show_own_record(track))
 
         self.history.heard(track)
         self.side_guide.heard(track)
 
         # Zelfde nummer: Spotify wordt alleen bijgestuurd.
         self.spotify_sync.follow(track)
+
+    async def show_own_record(self, track) -> None:
+        """Shazam noemt vaak een verzamelalbum; toon liever de plaat die er ligt."""
+        try:
+            record = await asyncio.to_thread(self.now_playing.find, track)
+        except Exception as error:
+            print(f"[DISCOGS] Eigen plaat niet gevonden ({type(error).__name__}).")
+            return
+        if record is not None and self.current_track is track:
+            self.display.show_own_record(track, record)
 
     async def listen(self) -> None:
         try:

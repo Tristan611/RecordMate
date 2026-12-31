@@ -66,6 +66,7 @@ class ShazamRecognizer:
             isrc=track.get("isrc") or "",
             genre=(track.get("genres") or {}).get("primary") or "",
             offset_seconds=matches[0].get("offset"),
+            time_skew=matches[0].get("timeskew"),
             apple_album_id=str(track.get("albumadamid") or ""),
             apple_song_id=next(
                 (str(action["id"]) for action in actions if action.get("id")), ""
